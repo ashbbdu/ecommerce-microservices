@@ -1,0 +1,1363 @@
+# Identity-Service-v2 — Codebase Guide
+
+> **Living document** — updated after each MT. For every file in the codebase: path, **why it was created**, which MT added it, and **line-by-line code explanation**.
+>
+> **Deep concept explanations** live in `revision/MT{N}_*.md` notes. This file focuses on code-level per-line intent.
+>
+> **Last updated:** 2026-11-29 (through MT12)
+
+---
+
+## How to use this file
+
+- **Reading top-down:** understand project structure incrementally as it was built
+- **Jumping to a file:** use Table of Contents
+- **Appending new files:** per MT, add section at end + update TOC + update file tree
+- **For deep "why" on concepts:** follow links to revision notes
+
+---
+
+## Table of Contents
+
+1. [Project Overview](#project-overview)
+2. [File Tree](#file-tree)
+3. [Root Level](#root-level)
+   - [`pom.xml`](#pomxml)
+4. [Application Entry](#application-entry)
+   - [`IdentityServiceApplication.java`](#identityserviceapplicationjava)
+5. [`common/` package — cross-cutting infrastructure](#common-package)
+   - [`BaseEntity.java`](#baseentityjava)
+   - [`exception/BusinessException.java`](#businessexceptionjava)
+   - [`exception/ResourceNotFoundException.java`](#resourcenotfoundexceptionjava)
+   - [`exception/ResourceAlreadyExistsException.java`](#resourcealreadyexistsexceptionjava)
+   - [`dto/response/ErrorResponse.java`](#errorresponsejava)
+   - [`dto/response/PageResponse.java`](#pageresponsejava)
+   - [`advice/GlobalExceptionHandler.java`](#globalexceptionhandlerjava)
+6. [`config/` package — bean definitions](#config-package)
+   - [`PasswordEncoderConfig.java`](#passwordencoderconfigjava)
+7. [`user/` package — user feature slice](#user-package)
+   - [`Role.java`](#rolejava)
+   - [`UserEntity.java`](#userentityjava)
+   - [`UserRepository.java`](#userrepositoryjava)
+   - [`UserService.java`](#userservicejava)
+   - [`UserServiceImpl.java`](#userserviceimpljava)
+   - [`UserMapper.java`](#usermapperjava)
+   - [`UserController.java`](#usercontrollerjava)
+   - [`dto/request/CreateUserRequest.java`](#createuserrequestjava)
+   - [`dto/response/UserResponse.java`](#userresponsejava)
+8. [`security/` package — authentication + authorization](#security-package)
+   - [`SecurityConfig.java`](#securityconfigjava)
+   - [`CustomUserDetails.java`](#customuserdetailsjava)
+   - [`CustomUserDetailsService.java`](#customuserdetailsservicejava)
+9. [Resources](#resources)
+   - [`application.properties`](#applicationproperties)
+   - [`application-dev.properties`](#application-devproperties)
+   - [`application-prod.properties`](#application-prodproperties)
+   - [`db/migration/V1__create_users_table.sql`](#v1__create_users_tablesql)
+10. [Tests](#tests)
+    - [`IdentityServiceApplicationTests.java`](#identityserviceapplicationtestsjava)
+
+---
+
+## Project Overview
+
+Identity service v2 — handles user registration, authentication, authorization for the e-commerce platform. Rebuild of original `identity-service/` at catalog-level teach depth. Stack: Spring Boot 3.3.5, Java 21, MySQL 8+, Flyway, Spring Security, JWT (coming MT14+), BCrypt.
+
+**Port:** 8081
+**DB:** `identity_v2` (MySQL)
+**Base URL:** `/api/v1/*`
+
+Build state (MT12): user registration flow complete. Login + JWT upcoming (MT13-18).
+
+---
+
+## File Tree
+
+```
+identity-service-v2/
+├── pom.xml
+├── mvnw, mvnw.cmd, .mvn/wrapper/*            [generated, Maven wrapper — not detailed here]
+├── docs/claude/                               [documentation]
+│   ├── MASTER_PLAN.md
+│   ├── CODEBASE_GUIDE.md                      [this file]
+│   └── revision/
+│       ├── INDEX.md
+│       └── MT1_*.md through MT12_*.md
+└── src/
+    ├── main/
+    │   ├── java/com/commerce/identity/
+    │   │   ├── IdentityServiceApplication.java
+    │   │   ├── common/
+    │   │   │   ├── BaseEntity.java
+    │   │   │   ├── exception/
+    │   │   │   │   ├── BusinessException.java
+    │   │   │   │   ├── ResourceNotFoundException.java
+    │   │   │   │   └── ResourceAlreadyExistsException.java
+    │   │   │   ├── dto/
+    │   │   │   │   └── response/
+    │   │   │   │       ├── ErrorResponse.java
+    │   │   │   │       └── PageResponse.java
+    │   │   │   └── advice/
+    │   │   │       └── GlobalExceptionHandler.java
+    │   │   ├── config/
+    │   │   │   └── PasswordEncoderConfig.java
+    │   │   ├── user/
+    │   │   │   ├── Role.java
+    │   │   │   ├── UserEntity.java
+    │   │   │   ├── UserRepository.java
+    │   │   │   ├── UserService.java
+    │   │   │   ├── UserServiceImpl.java
+    │   │   │   ├── UserMapper.java
+    │   │   │   ├── UserController.java
+    │   │   │   └── dto/
+    │   │   │       ├── request/CreateUserRequest.java
+    │   │   │       └── response/UserResponse.java
+    │   │   └── security/
+    │   │       ├── SecurityConfig.java
+    │   │       ├── CustomUserDetails.java
+    │   │       └── CustomUserDetailsService.java
+    │   └── resources/
+    │       ├── application.properties
+    │       ├── application-dev.properties
+    │       ├── application-prod.properties
+    │       └── db/migration/
+    │           └── V1__create_users_table.sql
+    └── test/
+        └── java/com/commerce/identity/
+            └── IdentityServiceApplicationTests.java
+```
+
+---
+
+## Root Level
+
+### `pom.xml`
+
+**Path:** `identity-service-v2/pom.xml`
+**Created in:** MT1 | **Updated in:** MT3 (JPA + MySQL), MT4 (Flyway), MT5 (validation), MT9 (security starter)
+**Purpose:** Maven project descriptor. Defines parent (Spring Boot 3.3.5 BOM), Java version (21), dependencies, build plugins (Spring Boot plugin for fat-jar, Lombok annotation processing).
+
+**Link to deep explanation:** [MT1 revision note](revision/MT1_project_scaffolding.md)
+
+```xml
+<project xmlns="http://maven.apache.org/POM/4.0.0" ...>
+    <modelVersion>4.0.0</modelVersion>
+
+    <!-- Parent: Spring Boot's "BOM" (Bill of Materials). Inherits version management
+         for all Spring + common libs. Enables dependency declarations without <version>. -->
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>3.3.5</version>
+        <relativePath/>    <!-- empty = resolve from Maven repo, not local parent pom -->
+    </parent>
+
+    <!-- Our project coordinates. "identity-service-v2" to avoid collision with original. -->
+    <groupId>com.commerce</groupId>
+    <artifactId>identity-service-v2</artifactId>
+    <version>0.0.1-SNAPSHOT</version>
+
+    <properties>
+        <java.version>21</java.version>   <!-- Boot parent reads this → configures compiler --release 21 -->
+    </properties>
+
+    <dependencies>
+        <!-- Web layer: brings Tomcat + Spring MVC + Jackson -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+
+        <!-- JPA + Hibernate for persistence (added MT3) -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-jpa</artifactId>
+        </dependency>
+
+        <!-- MySQL driver. "runtime" scope = jar in fat-jar but NOT compile classpath
+             (our code doesn't import com.mysql.cj.*; DriverManager loads via URL at runtime) -->
+        <dependency>
+            <groupId>com.mysql</groupId>
+            <artifactId>mysql-connector-j</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+
+        <!-- Flyway for versioned DB migrations (added MT4) -->
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-core</artifactId>
+        </dependency>
+        <!-- MySQL-specific Flyway support — REQUIRED since Flyway 9+ for MySQL 8+ -->
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-mysql</artifactId>
+        </dependency>
+
+        <!-- Bean Validation (added MT5). Opt-in since Spring Boot 2.3+. Provides
+             @NotBlank, @Email, @Size, ConstraintViolationException, etc. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+
+        <!-- Spring Security (added MT9). Brings BCryptPasswordEncoder + filter chain
+             infrastructure. Side effect: auto-config locks all endpoints by default
+             (fixed in MT11 with custom SecurityConfig). -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-security</artifactId>
+        </dependency>
+
+        <!-- Lombok: annotation processor for @Getter/@Setter/@Builder/@RequiredArgsConstructor.
+             "optional=true" = not transitively exposed to downstream consumers. -->
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <optional>true</optional>
+        </dependency>
+
+        <!-- Test scope: JUnit 5 + Mockito + AssertJ + Spring Test + Testcontainers hooks -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <!-- Spring Boot plugin: creates runnable fat-jar; enables "mvn spring-boot:run" -->
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+                <configuration>
+                    <!-- Exclude Lombok from final jar (compile-time only, no runtime need) -->
+                    <excludes>
+                        <exclude>
+                            <groupId>org.projectlombok</groupId>
+                            <artifactId>lombok</artifactId>
+                        </exclude>
+                    </excludes>
+                </configuration>
+            </plugin>
+            <!-- Compiler plugin: wires Lombok's annotation processor to run at compile time -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <annotationProcessorPaths>
+                        <path>
+                            <groupId>org.projectlombok</groupId>
+                            <artifactId>lombok</artifactId>
+                        </path>
+                    </annotationProcessorPaths>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>
+```
+
+---
+
+## Application Entry
+
+### `IdentityServiceApplication.java`
+
+**Path:** `src/main/java/com/commerce/identity/IdentityServiceApplication.java`
+**Created in:** MT1 | **Updated in:** MT3 (added `@EnableJpaAuditing`)
+**Purpose:** Spring Boot entry point. `main()` bootstraps the entire application context, starts embedded Tomcat, blocks on non-daemon threads until shutdown.
+
+**Link:** [MT1 scaffolding](revision/MT1_project_scaffolding.md) · [MT3 JPA auditing](revision/MT3_base_entity_and_auditing.md)
+
+```java
+package com.commerce.identity;       // ← root scan package; all beans must live under com.commerce.identity.*
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.data.jpa.repository.config.EnableJpaAuditing;    // MT3: enables @CreatedDate/@LastModifiedDate auto-population
+
+// Meta-annotation = @Configuration + @EnableAutoConfiguration + @ComponentScan
+@SpringBootApplication
+// Global switch: enables JPA auditing infrastructure (registers AuditingHandler bean).
+// Pair with @EntityListeners(AuditingEntityListener.class) on entity (see BaseEntity).
+@EnableJpaAuditing
+public class IdentityServiceApplication {
+
+    public static void main(String[] args) {
+        // Bootstraps: Environment → ApplicationContext (component scan + auto-config + bean lifecycle)
+        // → embedded Tomcat on port 8081 (per application.properties)
+        // → ApplicationReadyEvent → main thread exits; Tomcat non-daemon threads keep JVM alive
+        SpringApplication.run(IdentityServiceApplication.class, args);
+    }
+}
+```
+
+---
+
+## `common/` package
+
+Cross-cutting infrastructure shared across feature slices (user, future: order, refresh). Includes base entity, exception hierarchy, response DTOs, central exception handler.
+
+---
+
+### `BaseEntity.java`
+
+**Path:** `src/main/java/com/commerce/identity/common/BaseEntity.java`
+**Created in:** MT3
+**Purpose:** Abstract parent class providing `id` + auditing timestamps (`createdAt`/`updatedAt`). Every entity in the system extends this → DRY. Not a table itself (`@MappedSuperclass`).
+
+**Link:** [MT3 BaseEntity + auditing](revision/MT3_base_entity_and_auditing.md)
+
+```java
+package com.commerce.identity.common;
+
+import jakarta.persistence.*;    // Spring Boot 3.x uses jakarta.* (not javax.*)
+import lombok.Getter;
+import org.springframework.data.annotation.CreatedDate;              // Spring Data auditing (NOT Hibernate's @CreationTimestamp)
+import org.springframework.data.annotation.LastModifiedDate;
+import org.springframework.data.jpa.domain.support.AuditingEntityListener;
+
+import java.time.Instant;     // UTC-implicit timestamp — microservices standard
+
+@Getter                                                              // auto-generate id/createdAt/updatedAt getters
+@MappedSuperclass                                                    // NOT an entity itself; fields copied into child entities
+@EntityListeners(AuditingEntityListener.class)                       // per-entity hook; works with @EnableJpaAuditing in main class
+public abstract class BaseEntity {                                   // abstract → can't instantiate directly; only child entities
+
+    @Id                                                              // JPA primary key marker (mandatory)
+    @GeneratedValue(strategy = GenerationType.IDENTITY)              // MySQL auto-increment column
+    private Long id;
+
+    @CreatedDate                                                     // Spring Data: populated at INSERT
+    @Column(name = "created_at", nullable = false, updatable = false) // updatable=false → Hibernate never includes in UPDATE
+    private Instant createdAt;
+
+    @LastModifiedDate                                                // Spring Data: populated at INSERT + every UPDATE
+    @Column(name = "updated_at", nullable = false)
+    private Instant updatedAt;
+}
+```
+
+---
+
+### `BusinessException.java`
+
+**Path:** `src/main/java/com/commerce/identity/common/exception/BusinessException.java`
+**Created in:** MT5
+**Purpose:** Abstract parent for ALL domain/business exceptions. Can't be thrown directly (abstract) — forces specific subclass selection. Enables type-safe handler mapping in GlobalExceptionHandler + cross-cutting pivot for business-error metrics/logging.
+
+**Link:** [MT5 common layer](revision/MT5_common_layer.md)
+
+```java
+package com.commerce.identity.common.exception;
+
+// abstract → prevents direct instantiation (throw new BusinessException(...) = compile error)
+// extends RuntimeException → unchecked (doesn't pollute method signatures with 'throws')
+public abstract class BusinessException extends RuntimeException {
+
+    // Single message constructor — YAGNI. Add (message, cause) overload only when needed.
+    public BusinessException(String message) {
+        super(message);         // passes to RuntimeException which stores it for getMessage()
+    }
+}
+```
+
+---
+
+### `ResourceNotFoundException.java`
+
+**Path:** `src/main/java/com/commerce/identity/common/exception/ResourceNotFoundException.java`
+**Created in:** MT5
+**Purpose:** Signals "entity not found in DB" → maps to HTTP 404. Thrown by service layer when `findById(...).orElseThrow(...)` fails.
+
+```java
+package com.commerce.identity.common.exception;
+
+// Concrete (not abstract) — instantiable; extends BusinessException for semantic grouping
+public class ResourceNotFoundException extends BusinessException {
+    public ResourceNotFoundException(String message) {
+        super(message);         // "Product not found with id: 42"
+    }
+}
+```
+
+---
+
+### `ResourceAlreadyExistsException.java`
+
+**Path:** `src/main/java/com/commerce/identity/common/exception/ResourceAlreadyExistsException.java`
+**Created in:** MT5
+**Purpose:** Signals "duplicate entity creation attempted" → maps to HTTP 409 Conflict. Thrown by service layer when business uniqueness rule violated (e.g., `existsByEmail` check).
+
+```java
+package com.commerce.identity.common.exception;
+
+public class ResourceAlreadyExistsException extends BusinessException {
+    public ResourceAlreadyExistsException(String message) {
+        super(message);         // "User with email ash@x.com already exists"
+    }
+}
+```
+
+---
+
+### `ErrorResponse.java`
+
+**Path:** `src/main/java/com/commerce/identity/common/dto/response/ErrorResponse.java`
+**Created in:** MT5
+**Purpose:** Consistent JSON shape returned for ALL error responses. Record (immutable, boilerplate-free). Two static factory methods for simple vs validation-error cases.
+
+**Link:** [MT5 common layer](revision/MT5_common_layer.md)
+
+```java
+package com.commerce.identity.common.dto.response;
+
+import java.time.Instant;
+import java.util.Map;
+
+// Java record: immutable, auto-generates constructor + accessors + equals + hashCode + toString
+public record ErrorResponse(
+    Instant timestamp,                         // when error occurred (correlate with logs)
+    int status,                                // HTTP status code (machine-readable)
+    String error,                              // HTTP reason phrase (human-readable, e.g., "Not Found")
+    String message,                            // specific actionable message
+    String path,                               // which URI failed (debugging context)
+    Map<String, String> fieldErrors            // nullable; only for validation errors (field name → error)
+) {
+    // Factory for simple errors (4-arg): fieldErrors defaults to null
+    // "of" naming = Bloch's convention for "create from raw values"
+    public static ErrorResponse of(int status, String error, String message, String path) {
+        return new ErrorResponse(Instant.now(), status, error, message, path, null);
+    }
+
+    // Overload for validation errors (6-arg): includes fieldErrors
+    public static ErrorResponse of(int status, String error, String message, String path,
+                                   Map<String, String> fieldErrors) {
+        return new ErrorResponse(Instant.now(), status, error, message, path, fieldErrors);
+    }
+}
+```
+
+---
+
+### `PageResponse.java`
+
+**Path:** `src/main/java/com/commerce/identity/common/dto/response/PageResponse.java`
+**Created in:** MT5
+**Purpose:** Generic wrapper for paginated responses. Replaces Spring's native `Page<T>` JSON (which leaks `pageable` internals + redundant fields). 7 flat fields, version-stable API contract.
+
+**Link:** [MT5 common layer](revision/MT5_common_layer.md)
+
+```java
+package com.commerce.identity.common.dto.response;
+
+import org.springframework.data.domain.Page;
+import java.util.List;
+
+// Generic record <T> — reusable for any entity (PageResponse<UserResponse>, PageResponse<OrderResponse>, etc.)
+public record PageResponse<T>(
+    List<T> content,                           // items on current page
+    int page,                                  // 0-indexed current page number
+    int size,                                  // items per page
+    long totalElements,                        // LONG for 2B+ row safety
+    int totalPages,
+    boolean hasNext,                           // for frontend pagination buttons
+    boolean hasPrevious
+) {
+    // Static factory to convert Spring's Page → our PageResponse
+    // "from" naming = Bloch's convention for "convert from existing object" (vs "of" for raw values)
+    // <T> declares method-level generic; compiler infers from Page<T> input
+    public static <T> PageResponse<T> from(Page<T> page) {
+        return new PageResponse<>(
+            page.getContent(),
+            page.getNumber(),
+            page.getSize(),
+            page.getTotalElements(),
+            page.getTotalPages(),
+            page.hasNext(),
+            page.hasPrevious()
+        );
+    }
+}
+```
+
+---
+
+### `GlobalExceptionHandler.java`
+
+**Path:** `src/main/java/com/commerce/identity/common/advice/GlobalExceptionHandler.java`
+**Created in:** MT5 | (MT17 future: adds security exception handlers)
+**Purpose:** Centralized exception → HTTP response conversion. Prevents 200+ try-catch blocks across controllers. 6 handlers cover 404/409/400 (×3 variants)/500.
+
+**Link:** [MT5 common layer](revision/MT5_common_layer.md)
+
+```java
+package com.commerce.identity.common.advice;
+
+import com.commerce.identity.common.dto.response.ErrorResponse;
+import com.commerce.identity.common.exception.ResourceAlreadyExistsException;
+import com.commerce.identity.common.exception.ResourceNotFoundException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.ConstraintViolationException;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.validation.FieldError;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+@RestControllerAdvice            // @ControllerAdvice + @ResponseBody → cross-cutting handlers, auto JSON
+@Slf4j                           // Lombok: auto-generates private static final Logger log
+public class GlobalExceptionHandler {
+
+    // Handler 1: entity not found → 404
+    @ExceptionHandler(ResourceNotFoundException.class)
+    public ResponseEntity<ErrorResponse> handleResourceNotFoundException(
+            ResourceNotFoundException ex, HttpServletRequest request) {
+        log.warn("Resource not found : {}", ex.getMessage());    // WARN level — expected user error
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(
+            ErrorResponse.of(HttpStatus.NOT_FOUND.value(), HttpStatus.NOT_FOUND.getReasonPhrase(),
+                             ex.getMessage(), request.getRequestURI()));
+    }
+
+    // Handler 2: duplicate creation → 409 Conflict
+    @ExceptionHandler(ResourceAlreadyExistsException.class)
+    public ResponseEntity<ErrorResponse> handleResourceAlreadyExistsException(
+            ResourceAlreadyExistsException ex, HttpServletRequest request) {
+        log.warn("Resource already exists: {}", ex.getMessage());
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(
+            ErrorResponse.of(HttpStatus.CONFLICT.value(), HttpStatus.CONFLICT.getReasonPhrase(),
+                             ex.getMessage(), request.getRequestURI()));
+    }
+
+    // Handler 3: @Valid @RequestBody DTO validation failure → 400 with fieldErrors
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<ErrorResponse> handleMethodArgumentNotValidException(
+            MethodArgumentNotValidException ex, HttpServletRequest request) {
+        // Extract field-level errors into Map<fieldName, errorMessage>
+        Map<String, String> fieldErrors = ex.getBindingResult().getFieldErrors().stream()
+            .collect(Collectors.toMap(
+                FieldError::getField,
+                fe -> fe.getDefaultMessage() == null ? "invalid" : fe.getDefaultMessage(),
+                (a, b) -> a                                       // on duplicate field keys, keep first
+            ));
+        log.warn("Validation failed: {}", fieldErrors);
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(
+            ErrorResponse.of(HttpStatus.BAD_REQUEST.value(), HttpStatus.BAD_REQUEST.getReasonPhrase(),
+                             "Validation failed", request.getRequestURI(), fieldErrors));
+    }
+
+    // Handler 4: @Validated param constraint failure → 400 with fieldErrors
+    // DIFFERENT exception type from Handler 3 (different Spring code path, same target response)
+    @ExceptionHandler(ConstraintViolationException.class)
+    public ResponseEntity<ErrorResponse> handleConstraintViolationException(
+            ConstraintViolationException ex, HttpServletRequest request) {
+        Map<String, String> fieldErrors = ex.getConstraintViolations().stream()
+            .collect(Collectors.toMap(
+                v -> v.getPropertyPath().toString(),
+                ConstraintViolation::getMessage,
+                (a, b) -> a
+            ));
+        log.warn("Constraint violation: {}", fieldErrors);
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(
+            ErrorResponse.of(HttpStatus.BAD_REQUEST.value(), HttpStatus.BAD_REQUEST.getReasonPhrase(),
+                             "Validation failed", request.getRequestURI(), fieldErrors));
+    }
+
+    // Handler 5: URL type conversion failure (e.g., /users/abc for Long id) → 400 with clean message
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ErrorResponse> handleTypeMismatch(
+            MethodArgumentTypeMismatchException ex, HttpServletRequest request) {
+        String message = "Invalid value for parameter '" + ex.getName() + "'";
+        log.warn("Type mismatch: {}", message);
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(
+            ErrorResponse.of(HttpStatus.BAD_REQUEST.value(), HttpStatus.BAD_REQUEST.getReasonPhrase(),
+                             message, request.getRequestURI()));
+    }
+
+    // Handler 6: safety net — catches ALL unhandled exceptions
+    // MUST be LAST (resolution order: most-specific wins)
+    // Not catching Throwable (would catch Error like OOM — let JVM handle)
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<ErrorResponse> handleUnexpected(Exception ex, HttpServletRequest request) {
+        log.error("Unhandled exception at {}", request.getRequestURI(), ex);    // ERROR + full stack
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(
+            ErrorResponse.of(HttpStatus.INTERNAL_SERVER_ERROR.value(),
+                             HttpStatus.INTERNAL_SERVER_ERROR.getReasonPhrase(),
+                             "An unexpected error occurred",    // ← GENERIC; never leak ex.getMessage() (security)
+                             request.getRequestURI()));
+    }
+}
+```
+
+---
+
+## `config/` package
+
+Bean definitions for cross-cutting concerns (security, caching, etc.) — NOT tied to any feature slice.
+
+---
+
+### `PasswordEncoderConfig.java`
+
+**Path:** `src/main/java/com/commerce/identity/config/PasswordEncoderConfig.java`
+**Created in:** MT9
+**Purpose:** Defines `PasswordEncoder` bean (BCrypt implementation) used by UserServiceImpl to hash passwords. Separated from main class for clean scaling.
+
+**Link:** [MT9 service + mapper + BCrypt](revision/MT9_service_and_mapper.md)
+
+```java
+package com.commerce.identity.config;
+
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+
+@Configuration            // marks class as bean definition source
+public class PasswordEncoderConfig {
+
+    @Bean                 // method return registered as Spring bean (name = "passwordEncoder" from method name)
+    // Return type = interface (PasswordEncoder), NOT impl (BCryptPasswordEncoder)
+    // → Dependency Inversion Principle: callers depend on abstraction
+    // → Future upgrade (Argon2PasswordEncoder) = zero caller changes
+    public PasswordEncoder passwordEncoder() {
+        // Default cost factor = 10 (2^10 = 1024 iterations, ~100ms per hash)
+        // Adjustable to 12 if security policy demands; balance against login UX
+        return new BCryptPasswordEncoder();
+    }
+}
+```
+
+---
+
+## `user/` package
+
+Feature slice — all user-related code (entity, repo, DTOs, service, mapper, controller) in one package. Enables package-private visibility, easy future extraction to microservice.
+
+---
+
+### `Role.java`
+
+**Path:** `src/main/java/com/commerce/identity/user/Role.java`
+**Created in:** MT6
+**Purpose:** Type-safe enum for user roles. Stored in DB as STRING (via `@Enumerated(EnumType.STRING)`) — refactor-safe against reordering.
+
+**Link:** [MT6 UserEntity + Role](revision/MT6_user_entity.md)
+
+```java
+package com.commerce.identity.user;
+
+// enum provides compile-time type safety (vs magic strings "ADMIN"/"USER")
+// Declaration order irrelevant because stored as STRING (not ORDINAL position)
+public enum Role {
+    ADMIN,
+    USER
+}
+```
+
+---
+
+### `UserEntity.java`
+
+**Path:** `src/main/java/com/commerce/identity/user/UserEntity.java`
+**Created in:** MT6
+**Purpose:** JPA entity mapping to `users` table (created by Flyway V1 migration). Inherits id + audit timestamps from BaseEntity.
+
+**Link:** [MT6 UserEntity + Role](revision/MT6_user_entity.md)
+
+```java
+package com.commerce.identity.user;
+
+import com.commerce.identity.common.BaseEntity;
+import jakarta.persistence.*;
+import lombok.*;
+
+@Entity                                                   // JPA marker: this class maps to a DB table
+@Table(name = "users")                                    // explicit table name (matches Flyway V1)
+@Getter                                                   // auto-generate getters for all fields (inherits id/createdAt/updatedAt from BaseEntity)
+@NoArgsConstructor(access = AccessLevel.PROTECTED)        // JPA requires no-args; PROTECTED prevents random `new UserEntity()` leaking invalid state
+@AllArgsConstructor(access = AccessLevel.PRIVATE)         // for @Builder internal use; PRIVATE forces construction via builder
+@Builder                                                  // fluent construction: UserEntity.builder().email(...).build()
+public class UserEntity extends BaseEntity {              // inherits Long id, Instant createdAt/updatedAt + auditing hooks
+
+    @Column(name = "email", nullable = false, length = 100, unique = true)
+    private String email;                                 // login identifier; UNIQUE constraint enforces one-account-per-email
+
+    @Column(name = "password_hash", nullable = false, length = 255)
+    private String passwordHash;                          // BCrypt hash (60 chars); 255 = buffer for future Argon2 upgrade
+                                                          // Field name "passwordHash" (NOT "password") self-documents
+
+    @Column(name = "first_name", nullable = false, length = 100)
+    private String firstName;                             // separate first/last for i18n friendliness
+
+    @Column(name = "last_name", nullable = false, length = 100)
+    private String lastName;
+
+    @Enumerated(EnumType.STRING)                          // CRITICAL: store as 'ADMIN'/'USER' string, NOT 0/1 INT
+    @Column(name = "role", nullable = false, length = 20) // Default EnumType.ORDINAL = anti-pattern (enum reorder corrupts data)
+    private Role role;
+
+    @Setter                                               // field-level setter ONLY on `enabled` (selective mutability for admin-approval toggle)
+    @Column(name = "enabled", nullable = false)
+    private boolean enabled;                              // primitive boolean (never null; DB default FALSE)
+}
+```
+
+---
+
+### `UserRepository.java`
+
+**Path:** `src/main/java/com/commerce/identity/user/UserRepository.java`
+**Created in:** MT7
+**Purpose:** Spring Data JPA repository for UserEntity. Interface-only; Spring generates proxy backed by `SimpleJpaRepository` at runtime. 2 custom derived queries added.
+
+**Link:** [MT7 UserRepository](revision/MT7_user_repository.md)
+
+```java
+package com.commerce.identity.user;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+import java.util.Optional;
+
+// Interface (not class). Spring Data generates runtime proxy implementing all methods.
+// Extends JpaRepository → inherits save/findById/findAll/deleteById/count/etc. FREE
+// <UserEntity, Long>: entity type + ID type (matches BaseEntity.id = Long)
+// No @Repository annotation needed — Spring Data auto-detects JpaRepository sub-interfaces
+public interface UserRepository extends JpaRepository<UserEntity, Long> {
+
+    // Derived query: Spring Data parses method name → generates JPQL
+    // "SELECT u FROM UserEntity u WHERE u.email = ?1"
+    // Returns Optional for null-safe lookups (industry convention since Java 8)
+    Optional<UserEntity> findByEmail(String email);
+
+    // Short-circuit existence check
+    // Generates optimal: SELECT 1 FROM users WHERE email = ? LIMIT 1
+    // vs findByEmail(email).isPresent() = full entity fetch (wasteful)
+    // vs countByEmail(email) > 0 = scans all matches (wasteful)
+    boolean existsByEmail(String email);
+}
+```
+
+---
+
+### `UserService.java`
+
+**Path:** `src/main/java/com/commerce/identity/user/UserService.java`
+**Created in:** MT9
+**Purpose:** Service interface — business logic contract. Interface/impl separation enables testability + mockability. MT9 minimal (just register); MT18 adds `me()` + `approveUser()`.
+
+**Link:** [MT9 service + mapper](revision/MT9_service_and_mapper.md)
+
+```java
+package com.commerce.identity.user;
+
+import com.commerce.identity.user.dto.request.CreateUserRequest;
+import com.commerce.identity.user.dto.response.UserResponse;
+
+// public on interface methods IMPLICIT — Spring/Java compiler enforces regardless of keyword
+public interface UserService {
+    // Register a new user: validates uniqueness, BCrypt-hashes password, persists, returns safe DTO
+    UserResponse register(CreateUserRequest request);
+}
+```
+
+---
+
+### `UserServiceImpl.java`
+
+**Path:** `src/main/java/com/commerce/identity/user/UserServiceImpl.java`
+**Created in:** MT9
+**Purpose:** Business logic implementation — orchestrates duplicate check + password hashing + persistence. Service layer = where business rules live.
+
+**Link:** [MT9 service + mapper + BCrypt](revision/MT9_service_and_mapper.md)
+
+```java
+package com.commerce.identity.user;
+
+import com.commerce.identity.common.exception.ResourceAlreadyExistsException;
+import com.commerce.identity.user.dto.request.CreateUserRequest;
+import com.commerce.identity.user.dto.response.UserResponse;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service                       // Spring stereotype (specialized @Component for business layer)
+@RequiredArgsConstructor       // Lombok: constructor for all `final` fields → constructor injection pattern
+@Transactional                 // class-level: all methods wrapped in DB transaction (atomic commits/rollbacks)
+public class UserServiceImpl implements UserService {
+
+    // `final` + constructor injection: immutable, testable, fail-fast circular-dep detection
+    // Inject PasswordEncoder INTERFACE (not BCryptPasswordEncoder concrete) — Dependency Inversion
+    private final UserRepository userRepository;
+    private final UserMapper userMapper;
+    private final PasswordEncoder passwordEncoder;
+
+    @Override
+    public UserResponse register(CreateUserRequest request) {
+        // Business rule: no duplicate emails
+        // existsByEmail = optimal short-circuit (vs findByEmail.isPresent)
+        if (userRepository.existsByEmail(request.email())) {
+            // Domain-specific exception → GlobalExceptionHandler translates to 409 Conflict
+            // Race condition exists between check and save; DB UNIQUE constraint = final defense
+            throw new ResourceAlreadyExistsException(
+                "User with email : " + request.email() + " already exists !");
+        }
+
+        // CRITICAL: hash BEFORE save (plain password never hits DB)
+        // BCrypt output: $2a$10$... (60 chars; cost 10 = 2^10 iterations)
+        String hashedPassword = passwordEncoder.encode(request.password());
+
+        // Mapper combines request + hashedPassword → entity
+        // (Request has plain `password`; entity has `passwordHash` — mapper bridges)
+        UserEntity user = userMapper.toEntity(request, hashedPassword);
+
+        // JPA: transient entity (id=null) → persist (INSERT)
+        // Returns managed entity with id auto-assigned by DB
+        UserEntity savedUser = userRepository.save(user);
+
+        // Convert entity → safe outbound DTO (NO passwordHash in response)
+        return userMapper.toResponse(savedUser);
+    }
+}
+```
+
+---
+
+### `UserMapper.java`
+
+**Path:** `src/main/java/com/commerce/identity/user/UserMapper.java`
+**Created in:** MT9
+**Purpose:** Entity ↔ DTO conversion. Separate from service to keep business logic clean. `@Component` bean (not static utility) for testability + composability.
+
+**Link:** [MT9 service + mapper](revision/MT9_service_and_mapper.md)
+
+```java
+package com.commerce.identity.user;
+
+import com.commerce.identity.user.dto.request.CreateUserRequest;
+import com.commerce.identity.user.dto.response.UserResponse;
+import org.springframework.stereotype.Component;
+
+@Component    // Spring bean (NOT static utility) → DI-injectable, mockable in tests
+public class UserMapper {
+
+    // TAKES 2 PARAMS: request (plain password) + hashedPassword (from service)
+    // Separation of concerns: service knows business rules + BCrypt; mapper only converts
+    public UserEntity toEntity(CreateUserRequest request, String hashedPassword) {
+        return UserEntity.builder()                      // fluent construction via @Builder
+            .email(request.email())                       // record accessor: .email() (NOT .getEmail())
+            .passwordHash(hashedPassword)                 // use hashed value, NOT raw password
+            .firstName(request.firstName())
+            .lastName(request.lastName())
+            .role(Role.USER)                              // default: new registrations = USER (admin promotion = separate flow)
+            .enabled(false)                               // default: admin-approval pattern (DB schema also DEFAULT FALSE)
+            .build();
+    }
+
+    // Convert entity → response DTO (safe shape, no passwordHash)
+    public UserResponse toResponse(UserEntity entity) {
+        return new UserResponse(                          // record canonical constructor (all-args)
+            entity.getId(),                               // Lombok @Getter: entity.getId()
+            entity.getEmail(),
+            entity.getFirstName(),
+            entity.getLastName(),
+            entity.getRole(),
+            entity.isEnabled(),                           // primitive boolean → "is" prefix (not "get")
+            entity.getCreatedAt(),                        // from BaseEntity
+            entity.getUpdatedAt()
+        );
+    }
+}
+```
+
+---
+
+### `UserController.java`
+
+**Path:** `src/main/java/com/commerce/identity/user/UserController.java`
+**Created in:** MT10 | **Updated in:** MT11 (Location URL fix: fromCurrentRequest → fromCurrentContextPath)
+**Purpose:** REST endpoint for user registration. HTTP boundary — accepts CreateUserRequest, delegates to UserService, returns 201 Created with Location header.
+
+**Link:** [MT10 UserController](revision/MT10_user_controller.md) · [MT11 SecurityConfig](revision/MT11_security_config_minimal.md)
+
+```java
+package com.commerce.identity.user;
+
+import com.commerce.identity.user.dto.request.CreateUserRequest;
+import com.commerce.identity.user.dto.response.UserResponse;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
+import java.net.URI;
+
+@RestController                              // @Controller + @ResponseBody (auto JSON return)
+@RequestMapping("/api/v1/users")              // base path: versioned + resource-named
+@RequiredArgsConstructor                      // Lombok constructor injection for final fields
+public class UserController {
+
+    // Inject SERVICE INTERFACE (not UserServiceImpl concrete) → Dependency Inversion
+    private final UserService userService;
+
+    @PostMapping(path = "/register")          // final URL: POST /api/v1/users/register
+                                              // Domain-specific "ritual" suffix tolerated (vs pure REST POST /users)
+    public ResponseEntity<UserResponse> register(
+            @Valid @RequestBody CreateUserRequest request) {    // @Valid triggers Bean Validation; @RequestBody deserializes JSON
+        // Service does: dedup check → hash password → persist → return safe DTO
+        UserResponse response = userService.register(request);
+
+        // Build Location header pointing to NEW user resource
+        // fromCurrentContextPath() = "/" (base URL only; safer for verb-suffix endpoints)
+        // .path("/api/v1/users/{id}") = explicit resource path
+        // → Location: /api/v1/users/5 (clean)
+        URI location = ServletUriComponentsBuilder
+            .fromCurrentContextPath()
+            .path("/api/v1/users/{id}")
+            .buildAndExpand(response.id())    // record accessor
+            .toUri();
+
+        // 201 Created + Location header + response body (RFC 7231 compliant)
+        return ResponseEntity.created(location).body(response);
+    }
+}
+```
+
+---
+
+### `CreateUserRequest.java`
+
+**Path:** `src/main/java/com/commerce/identity/user/dto/request/CreateUserRequest.java`
+**Created in:** MT8
+**Purpose:** Inbound DTO for registration. Record (immutable). Validation annotations enforce input quality. `toString()` override CRITICAL for preventing password leak in logs.
+
+**Link:** [MT8 DTOs](revision/MT8_dtos_request_response.md)
+
+```java
+package com.commerce.identity.user.dto.request;
+
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+
+public record CreateUserRequest(
+    @Email(message = "Please enter a valid email")              // format check (not RFC-strict; regex-based)
+    @Size(max = 100, message = "Email must not exceed 100 characters")  // matches DB VARCHAR(100)
+    @NotBlank(message = "Email is a required field")            // rejects null, empty, whitespace-only
+    String email,
+
+    @NotBlank(message = "Password is a required field")
+    @Size(min = 8, max = 255, message = "Password must be between 8 and 100 characters")
+    // NOTE: max=255 vs message "100" mismatch — carry-forward from MT8
+    // BCrypt gotcha: input >72 bytes silently truncated; max=100 safer
+    String password,
+
+    @NotBlank(message = "First Name is a required field")
+    @Size(max = 100, message = "First Name must not exceed 100 characters")
+    String firstName,
+
+    @NotBlank(message = "Last Name is a required field")
+    @Size(max = 100, message = "Last Name must not exceed 100 characters")
+    String lastName
+) {
+    // CRITICAL: override default record toString() which would include ALL fields (password leaked)
+    // Logs are highest-leakage surface — 1 log.debug(request) = plaintext password forever in logs
+    // OWASP A09:2021 — Security Logging and Monitoring Failures
+    @Override
+    public String toString() {
+        return "CreateUserRequest[email=" + email + ", firstName=" + firstName
+                + ", lastName=" + lastName + "]";    // NO password field
+    }
+}
+```
+
+---
+
+### `UserResponse.java`
+
+**Path:** `src/main/java/com/commerce/identity/user/dto/response/UserResponse.java`
+**Created in:** MT8
+**Purpose:** Outbound DTO for user data. 8 fields; NO passwordHash (never expose, even hashed). Record (immutable). No validation annotations (server data trusted).
+
+**Link:** [MT8 DTOs](revision/MT8_dtos_request_response.md)
+
+```java
+package com.commerce.identity.user.dto.response;
+
+import com.commerce.identity.user.Role;
+import java.time.Instant;
+
+// 8 fields safe to expose
+// NO passwordHash field — hash exposure enables offline rainbow-table attacks
+// Default toString() OK (no secrets)
+public record UserResponse(
+    Long id,                     // server-assigned
+    String email,
+    String firstName,
+    String lastName,
+    Role role,                   // enum directly (Jackson serializes as "ADMIN"/"USER" string)
+    boolean enabled,             // primitive boolean (clean JSON, no null)
+    Instant createdAt,           // audit info (useful for clients: "Account created on...")
+    Instant updatedAt
+) {}
+```
+
+---
+
+## `security/` package
+
+Authentication + authorization infrastructure. Spring Security integration lives here (not in `user/` feature slice — cross-cutting).
+
+---
+
+### `SecurityConfig.java`
+
+**Path:** `src/main/java/com/commerce/identity/security/SecurityConfig.java`
+**Created in:** MT11
+**Purpose:** Replaces Spring Security's default auto-config. Defines filter chain: disables browser defaults, enables stateless REST patterns, permits public register endpoint.
+
+**Link:** [MT11 SecurityConfig](revision/MT11_security_config_minimal.md)
+
+```java
+package com.commerce.identity.security;
+
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.web.SecurityFilterChain;
+
+@EnableWebSecurity        // activates Spring Security web infrastructure (explicit; best practice)
+@Configuration            // bean definition source
+public class SecurityConfig {
+
+    // SecurityFilterChain bean — modern Spring Security 6 pattern (NOT deprecated WebSecurityConfigurerAdapter)
+    @Bean
+    public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+        return http
+            // Disable HTTP Basic auth (base64 credentials in every request = anti-pattern for REST)
+            .httpBasic(AbstractHttpConfigurer::disable)
+
+            // Disable CSRF (designed for session-based browser apps; REST stateless APIs don't need it)
+            // Enabled → every POST/PUT/DELETE returns 403 "Invalid CSRF Token"
+            .csrf(AbstractHttpConfigurer::disable)
+
+            // STATELESS sessions: no HttpSession creation, no session cookie
+            // JWT self-contained → each request auth'd independently → horizontal scaling friendly
+            .sessionManagement(session ->
+                session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+
+            // Disable form login (HTML /login page) — REST returns JSON, not HTML
+            .formLogin(AbstractHttpConfigurer::disable)
+
+            // URL authorization: specific rules FIRST, catch-all LAST (evaluation order matters)
+            .authorizeHttpRequests(auth -> auth
+                .requestMatchers("/api/v1/users/register", "/actuator/health").permitAll()
+                // /actuator/health public for K8s liveness/readiness probes
+                // register permitted for public self-registration
+                .anyRequest().authenticated()
+                // catch-all: everything else needs auth
+                // Currently no auth mechanism → returns 401/403 (MT14 JWT filter will satisfy this)
+            )
+            .build();
+    }
+}
+```
+
+---
+
+### `CustomUserDetails.java`
+
+**Path:** `src/main/java/com/commerce/identity/security/CustomUserDetails.java`
+**Created in:** MT12
+**Purpose:** Adapter wrapping UserEntity to implement Spring Security's `UserDetails` interface. Bridges our domain to Spring Security's expected shape. Not a bean (per-login instance).
+
+**Link:** [MT12 CustomUserDetails](revision/MT12_custom_user_details.md)
+
+```java
+package com.commerce.identity.security;
+
+import com.commerce.identity.user.UserEntity;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.userdetails.UserDetails;
+import java.util.Collection;
+import java.util.List;
+
+@RequiredArgsConstructor                              // Lombok: constructor for `final UserEntity user`
+// NOT @Component — per-login instance (new one each loadUserByUsername call); not singleton
+public class CustomUserDetails implements UserDetails {
+
+    private final UserEntity user;                    // wraps our domain entity
+
+    // Custom method (NOT in UserDetails interface) — exposes entity for MT18 /me profile endpoint
+    // Avoids extra DB lookup when controller needs full user data from principal
+    public UserEntity getUser() {
+        return user;
+    }
+
+    // Spring Security asks for authorities (roles + permissions)
+    @Override
+    public Collection<? extends GrantedAuthority> getAuthorities() {
+        if (user.getRole() == null) return List.of();
+        // CRITICAL: "ROLE_" prefix is Spring Security convention
+        // @PreAuthorize("hasRole('ADMIN')") internally checks for "ROLE_ADMIN"
+        // Missing prefix → hasRole() silently fails → 403 Forbidden (classic debugging trap)
+        return List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole().name()));
+    }
+
+    @Override
+    public String getPassword() {
+        return user.getPasswordHash();                // hash — Spring Security BCrypt-compares with login input
+    }
+
+    @Override
+    public String getUsername() {
+        return user.getEmail();                       // email = login identifier in our model
+    }
+
+    // 3 booleans for advanced auth features (account expiry, lockout, password rotation)
+    // We don't implement these yet → always true (features disabled)
+    // Future: compare against accountExpiresAt/lockedAt/passwordChangedAt columns
+    @Override public boolean isAccountNonExpired() { return true; }
+    @Override public boolean isAccountNonLocked() { return true; }
+    @Override public boolean isCredentialsNonExpired() { return true; }
+
+    // Admin-approval integration: enabled=false → Spring throws DisabledException on login
+    // GlobalExceptionHandler (MT17) will return clean 403 "Account pending approval"
+    @Override
+    public boolean isEnabled() {
+        return user.isEnabled();
+    }
+}
+```
+
+---
+
+### `CustomUserDetailsService.java`
+
+**Path:** `src/main/java/com/commerce/identity/security/CustomUserDetailsService.java`
+**Created in:** MT12
+**Purpose:** Implements Spring Security's `UserDetailsService` — loads user by email from DB. Called by `AuthenticationManager` during login (MT13+). Side effect: eliminates Spring Boot's "generated security password" log.
+
+**Link:** [MT12 CustomUserDetails + Service](revision/MT12_custom_user_details.md)
+
+```java
+package com.commerce.identity.security;
+
+import com.commerce.identity.user.UserEntity;
+import com.commerce.identity.user.UserRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service                  // singleton bean (unlike CustomUserDetails which is per-login)
+@RequiredArgsConstructor
+public class CustomUserDetailsService implements UserDetailsService {
+
+    private final UserRepository userRepository;      // final + constructor injection
+
+    @Override
+    @Transactional(readOnly = true)                   // read-only transaction: skips dirty check, future replica routing
+    public UserDetails loadUserByUsername(String username) throws UsernameNotFoundException {
+        // "username" = email in our model (per CustomUserDetails.getUsername())
+        UserEntity user = userRepository.findByEmail(username)
+            // CRITICAL: throw UsernameNotFoundException (NOT our ResourceNotFoundException)
+            // Spring Security's AuthenticationManager specifically catches this and wraps
+            // as generic 401 AuthenticationException → prevents email enumeration attacks
+            // (OWASP A07:2021 — Identification and Authentication Failures)
+            .orElseThrow(() -> new UsernameNotFoundException(
+                "User with username : " + username + " not found !"));
+
+        // Wrap entity in Spring Security's expected UserDetails shape
+        return new CustomUserDetails(user);
+    }
+}
+```
+
+---
+
+## Resources
+
+### `application.properties`
+
+**Path:** `src/main/resources/application.properties`
+**Created in:** MT2 | **Updated in:** MT4 (Flyway props)
+**Purpose:** Base configuration — environment-agnostic defaults. Loaded in all profiles.
+
+**Link:** [MT2 config layering](revision/MT2_config_layering.md) · [MT4 Flyway](revision/MT4_flyway_v1_migration.md)
+
+```properties
+# Service identity — used as log prefix [identity-service] + future distributed tracing + Eureka name
+spring.application.name=identity-service
+
+# HTTP listen port (identity=8081; catalog=8082; future services get 8083+)
+server.port=8081
+
+# Default profile when no explicit env var — dev-friendly (prod explicitly overrides via SPRING_PROFILES_ACTIVE=prod)
+# NOTE: plural "profiles" (not singular "profile") — silent typo footgun
+spring.profiles.active=dev
+
+# Disable OSIV (Open Session In View) — anti-pattern for microservices
+# Prevents lazy-load bugs + N+1 queries at view rendering phase
+spring.jpa.open-in-view=false
+
+# Flyway enablement (defaults are true + classpath:db/migration; explicit for self-documenting + override surface)
+spring.flyway.enabled=true
+spring.flyway.locations=classpath:db/migration
+```
+
+---
+
+### `application-dev.properties`
+
+**Path:** `src/main/resources/application-dev.properties`
+**Created in:** MT2 | **Updated in:** MT3 (DataSource)
+**Purpose:** Dev-only overrides — verbose logging, local DB credentials.
+
+```properties
+# DEBUG logs for our own code — see log.debug() output during development
+logging.level.com.commerce.identity=DEBUG
+
+# Spring MVC request processing DEBUG — see handler mapping, validation flow
+# Prod toggle to INFO (log volume cost at scale)
+logging.level.org.springframework.web=DEBUG
+
+# DataSource — dev MySQL
+# JDBC URL minimal — modern driver auto-negotiates SSL + timezone
+# DON'T add ?useSSL=false → breaks caching_sha2_password auth
+spring.datasource.url=jdbc:mysql://localhost:3306/identity_v2
+spring.datasource.username=root
+spring.datasource.password=ash@Compunnel09
+# Password hardcoded for dev convenience; prod uses env vars (per prod file)
+
+spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver
+
+# JPA/Hibernate: Hibernate validates entity ↔ DB schema at boot; Flyway owns schema changes
+spring.jpa.hibernate.ddl-auto=validate
+# Do NOT set spring.jpa.database-platform — Hibernate 6 auto-detects (MySQL8Dialect deprecated)
+```
+
+---
+
+### `application-prod.properties`
+
+**Path:** `src/main/resources/application-prod.properties`
+**Created in:** MT2 | **Updated in:** MT3 (DataSource env vars)
+**Purpose:** Prod-only overrides — INFO-level logs + env-var placeholders for secrets.
+
+```properties
+# Prod log level: INFO (DEBUG in prod = log volume explosion + cost)
+logging.level.com.commerce.identity=INFO
+logging.level.org.springframework.web=INFO
+
+# DB config via env vars (secrets never hardcoded in prod file)
+# Missing env var → startup fails (fail-fast, prevents silent wrong-DB connection)
+spring.datasource.url=${DB_URL}
+spring.datasource.username=${DB_USERNAME}
+spring.datasource.password=${DB_PASSWORD}
+spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver
+
+spring.jpa.hibernate.ddl-auto=validate
+```
+
+---
+
+### `V1__create_users_table.sql`
+
+**Path:** `src/main/resources/db/migration/V1__create_users_table.sql`
+**Created in:** MT4
+**Purpose:** Flyway's first migration — creates `users` table matching UserEntity (MT6) fields. Immutable once applied (checksum-enforced).
+
+**Link:** [MT4 Flyway](revision/MT4_flyway_v1_migration.md)
+
+```sql
+-- "V1__" prefix: V = Versioned migration, 1 = version, __ = DOUBLE underscore (single = Flyway silent-skip)
+-- Filename description "create_users_table" stored in flyway_schema_history.description
+
+CREATE TABLE users (
+    id            BIGINT        NOT NULL AUTO_INCREMENT,     -- maps to BaseEntity.id (Long) + IDENTITY strategy
+    email         VARCHAR(100)  NOT NULL,                     -- login identifier; buffer for real emails (RFC max 254, practical <100)
+    password_hash VARCHAR(255)  NOT NULL,                     -- BCrypt 60 chars + buffer for future Argon2 (~97)
+    first_name    VARCHAR(100)  NOT NULL,                     -- i18n friendly: separate first/last for cultural variations
+    last_name     VARCHAR(100)  NOT NULL,
+    role          VARCHAR(20)   NOT NULL,                     -- enum as STRING (self-documenting + refactor-safe vs ORDINAL INT)
+    enabled       BOOLEAN       NOT NULL DEFAULT FALSE,       -- admin-approval pattern: register → pending → approve → enabled
+    created_at    DATETIME(6)   NOT NULL,                     -- (6) = microsecond precision for Instant (default DATETIME = seconds)
+    updated_at    DATETIME(6)   NOT NULL,
+
+    CONSTRAINT pk_users PRIMARY KEY (id),                     -- named constraint (debuggable in MySQL error messages)
+    CONSTRAINT uk_users_email UNIQUE (email)                  -- enforces one-account-per-email business rule
+) ENGINE = InnoDB                                             -- transactional, FK-aware, row-level locking (MySQL 8 default)
+  DEFAULT CHARACTER SET utf8mb4                               -- real UTF-8 (4-byte); NEVER MySQL's legacy "utf8" (3-byte, broken)
+  COLLATE = utf8mb4_unicode_ci;                               -- case-insensitive Unicode comparisons (email search case-blind)
+```
+
+---
+
+## Tests
+
+### `IdentityServiceApplicationTests.java`
+
+**Path:** `src/test/java/com/commerce/identity/IdentityServiceApplicationTests.java`
+**Created in:** MT1
+**Purpose:** Smoke test — boots the full Spring context to verify no wiring errors. If any bean fails (missing dep, bad config, mismatch), this test fails at boot. Cheapest sanity check.
+
+```java
+package com.commerce.identity;        // MUST match main class package for @SpringBootTest discovery
+
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.SpringBootTest;
+
+@SpringBootTest                       // boots full ApplicationContext in test mode
+                                      // Walks UP package tree looking for @SpringBootConfiguration (our main class)
+public class IdentityServiceApplicationTests {
+
+    @Test
+    void contextLoads() {
+        // Empty body — the test IS the context boot
+        // If context initialization throws anything, JUnit records as test failure
+    }
+}
+```
+
+---
+
+## Future updates (as we continue)
+
+As MT13+ adds files, this document will grow. Each new file section follows the same format:
+- **Path** (relative)
+- **Created in** (which MT; which MT updated if applicable)
+- **Purpose** (why it exists)
+- **Link** to revision note for deep concept
+- **Full code with inline comments + per-line explanation**
+
+Upcoming additions:
+- **MT13:** `AuthService.java`, `AuthServiceImpl.java`, `AuthController.java`, `security/dto/request/LoginRequest.java`, `security/dto/response/LoginResponse.java`
+- **MT14:** `security/jwt/JwtService.java`, `config/JwtProperties.java`
+- **MT15-16:** `security/jwt/JwtAuthenticationFilter.java` (branch-by-branch build)
+- **MT17:** `security/CustomAuthenticationEntryPoint.java`, `security/CustomAccessDeniedHandler.java`, `security/SecurityErrorResponseWriter.java`
+- **MT18:** `UserController.java` updates (+me, +approve endpoints)
+- **MT19-22:** test files (JUnit + Mockito + MockMvc + Testcontainers)
+- **MT23-27:** operability (correlation IDs, metrics, OpenAPI, Docker)
+- **MT28:** `refresh/` package (RefreshTokenEntity + flow)
+- **MT29:** rate limiter config/filter
+- **MT30:** outbox event publishing
+- **MT31:** RS256 + JWKS controller
