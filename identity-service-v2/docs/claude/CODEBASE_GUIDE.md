@@ -4,7 +4,7 @@
 >
 > **Deep concept explanations** live in `revision/MT{N}_*.md` notes. This file focuses on code-level per-line intent.
 >
-> **Last updated:** 2026-11-29 (through MT12)
+> **Last updated:** 2026-11-30 (through MT14)
 
 ---
 
@@ -35,6 +35,7 @@
    - [`advice/GlobalExceptionHandler.java`](#globalexceptionhandlerjava)
 6. [`config/` package — bean definitions](#config-package)
    - [`PasswordEncoderConfig.java`](#passwordencoderconfigjava)
+   - [`JwtProperties.java`](#jwtpropertiesjava) **(MT14)**
 7. [`user/` package — user feature slice](#user-package)
    - [`Role.java`](#rolejava)
    - [`UserEntity.java`](#userentityjava)
@@ -49,6 +50,12 @@
    - [`SecurityConfig.java`](#securityconfigjava)
    - [`CustomUserDetails.java`](#customuserdetailsjava)
    - [`CustomUserDetailsService.java`](#customuserdetailsservicejava)
+   - [`AuthService.java`](#authservicejava) **(MT13)**
+   - [`AuthServiceImpl.java`](#authserviceimpljava) **(MT13)**
+   - [`AuthController.java`](#authcontrollerjava) **(MT13)**
+   - [`dto/request/LoginRequest.java`](#loginrequestjava) **(MT13)**
+   - [`dto/response/LoginResponse.java`](#loginresponsejava) **(MT13)**
+   - [`jwt/JwtService.java`](#jwtservicejava) **(MT14)**
 9. [Resources](#resources)
    - [`application.properties`](#applicationproperties)
    - [`application-dev.properties`](#application-devproperties)
@@ -100,7 +107,8 @@ identity-service-v2/
     │   │   │   └── advice/
     │   │   │       └── GlobalExceptionHandler.java
     │   │   ├── config/
-    │   │   │   └── PasswordEncoderConfig.java
+    │   │   │   ├── PasswordEncoderConfig.java
+    │   │   │   └── JwtProperties.java                      [MT14]
     │   │   ├── user/
     │   │   │   ├── Role.java
     │   │   │   ├── UserEntity.java
@@ -115,7 +123,15 @@ identity-service-v2/
     │   │   └── security/
     │   │       ├── SecurityConfig.java
     │   │       ├── CustomUserDetails.java
-    │   │       └── CustomUserDetailsService.java
+    │   │       ├── CustomUserDetailsService.java
+    │   │       ├── AuthService.java                       [MT13]
+    │   │       ├── AuthServiceImpl.java                   [MT13 + MT14 wire]
+    │   │       ├── AuthController.java                    [MT13]
+    │   │       ├── dto/
+    │   │       │   ├── request/LoginRequest.java          [MT13]
+    │   │       │   └── response/LoginResponse.java        [MT13]
+    │   │       └── jwt/
+    │   │           └── JwtService.java                     [MT14]
     │   └── resources/
     │       ├── application.properties
     │       ├── application-dev.properties
@@ -134,7 +150,7 @@ identity-service-v2/
 ### `pom.xml`
 
 **Path:** `identity-service-v2/pom.xml`
-**Created in:** MT1 | **Updated in:** MT3 (JPA + MySQL), MT4 (Flyway), MT5 (validation), MT9 (security starter)
+**Created in:** MT1 | **Updated in:** MT3 (JPA + MySQL), MT4 (Flyway), MT5 (validation), MT9 (security starter), MT14 (jjwt + configuration-processor)
 **Purpose:** Maven project descriptor. Defines parent (Spring Boot 3.3.5 BOM), Java version (21), dependencies, build plugins (Spring Boot plugin for fat-jar, Lombok annotation processing).
 
 **Link to deep explanation:** [MT1 revision note](revision/MT1_project_scaffolding.md)
@@ -265,7 +281,7 @@ identity-service-v2/
 ### `IdentityServiceApplication.java`
 
 **Path:** `src/main/java/com/commerce/identity/IdentityServiceApplication.java`
-**Created in:** MT1 | **Updated in:** MT3 (added `@EnableJpaAuditing`)
+**Created in:** MT1 | **Updated in:** MT3 (added `@EnableJpaAuditing`), MT14 (added `@EnableConfigurationProperties(JwtProperties.class)`)
 **Purpose:** Spring Boot entry point. `main()` bootstraps the entire application context, starts embedded Tomcat, blocks on non-daemon threads until shutdown.
 
 **Link:** [MT1 scaffolding](revision/MT1_project_scaffolding.md) · [MT3 JPA auditing](revision/MT3_base_entity_and_auditing.md)
@@ -834,8 +850,8 @@ public class UserServiceImpl implements UserService {
 ### `UserMapper.java`
 
 **Path:** `src/main/java/com/commerce/identity/user/UserMapper.java`
-**Created in:** MT9
-**Purpose:** Entity ↔ DTO conversion. Separate from service to keep business logic clean. `@Component` bean (not static utility) for testability + composability.
+**Created in:** MT9 | **Updated in:** MT13 (added `toLoginResponse` method)
+**Purpose:** Entity ↔ DTO conversion. Separate from service to keep business logic clean. `@Component` bean (not static utility) for testability + composability. MT13 added `toLoginResponse(accessToken, user)` reusing existing `toResponse`.
 
 **Link:** [MT9 service + mapper](revision/MT9_service_and_mapper.md)
 
@@ -873,6 +889,16 @@ public class UserMapper {
             entity.isEnabled(),                           // primitive boolean → "is" prefix (not "get")
             entity.getCreatedAt(),                        // from BaseEntity
             entity.getUpdatedAt()
+        );
+    }
+
+    // MT13: convert accessToken + user → LoginResponse
+    // Reuses toResponse(entity) for user DTO — DRY
+    // accessToken is placeholder in MT13; MT14 wires real JWT via jwtService.issueToken(userDetails)
+    public LoginResponse toLoginResponse(String accessToken, UserEntity entity) {
+        return new LoginResponse(
+            accessToken,
+            toResponse(entity)
         );
     }
 }
@@ -1024,8 +1050,8 @@ Authentication + authorization infrastructure. Spring Security integration lives
 ### `SecurityConfig.java`
 
 **Path:** `src/main/java/com/commerce/identity/security/SecurityConfig.java`
-**Created in:** MT11
-**Purpose:** Replaces Spring Security's default auto-config. Defines filter chain: disables browser defaults, enables stateless REST patterns, permits public register endpoint.
+**Created in:** MT11 | **Updated in:** MT13 (added `AuthenticationManager` bean + `/api/v1/auth/**` permit)
+**Purpose:** Replaces Spring Security's default auto-config. Defines filter chain: disables browser defaults, enables stateless REST patterns, permits public register + auth endpoints. Exposes `AuthenticationManager` bean for login flow (MT13).
 
 **Link:** [MT11 SecurityConfig](revision/MT11_security_config_minimal.md)
 
@@ -1065,14 +1091,23 @@ public class SecurityConfig {
 
             // URL authorization: specific rules FIRST, catch-all LAST (evaluation order matters)
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers("/api/v1/users/register", "/actuator/health").permitAll()
-                // /actuator/health public for K8s liveness/readiness probes
-                // register permitted for public self-registration
+                .requestMatchers(
+                    "/api/v1/users/register",
+                    "/api/v1/auth/**",              // MT13: covers login (and future MT28 refresh)
+                    "/actuator/health"
+                ).permitAll()
                 .anyRequest().authenticated()
-                // catch-all: everything else needs auth
-                // Currently no auth mechanism → returns 401/403 (MT14 JWT filter will satisfy this)
             )
             .build();
+    }
+
+    // MT13: expose AuthenticationManager bean (removed from auto-exposure in Spring Security 5.7+)
+    // AuthenticationConfiguration auto-wires UserDetailsService + PasswordEncoder + custom
+    // AuthenticationProvider beans into the manager.
+    @Bean
+    public AuthenticationManager authenticationManager(AuthenticationConfiguration configuration)
+            throws Exception {
+        return configuration.getAuthenticationManager();
     }
 }
 ```
@@ -1229,7 +1264,7 @@ spring.flyway.locations=classpath:db/migration
 ### `application-dev.properties`
 
 **Path:** `src/main/resources/application-dev.properties`
-**Created in:** MT2 | **Updated in:** MT3 (DataSource)
+**Created in:** MT2 | **Updated in:** MT3 (DataSource), MT14 (jwt.secret, jwt.expiration, jwt.issuer)
 **Purpose:** Dev-only overrides — verbose logging, local DB credentials.
 
 ```properties
@@ -1260,7 +1295,7 @@ spring.jpa.hibernate.ddl-auto=validate
 ### `application-prod.properties`
 
 **Path:** `src/main/resources/application-prod.properties`
-**Created in:** MT2 | **Updated in:** MT3 (DataSource env vars)
+**Created in:** MT2 | **Updated in:** MT3 (DataSource env vars), MT14 (jwt.secret via `${JWT_SECRET}`)
 **Purpose:** Prod-only overrides — INFO-level logs + env-var placeholders for secrets.
 
 ```properties
@@ -1337,6 +1372,334 @@ public class IdentityServiceApplicationTests {
     }
 }
 ```
+
+---
+
+### `AuthService.java`
+
+**Path:** `src/main/java/com/commerce/identity/security/AuthService.java`
+**Created in:** MT13
+**Purpose:** Service interface for authentication operations. MT13 minimal (just `login`); MT28 will add `refreshToken(RefreshRequest)`.
+
+**Link:** [MT13 login endpoint](revision/MT13_login_endpoint.md)
+
+```java
+package com.commerce.identity.security;
+
+import com.commerce.identity.security.dto.request.LoginRequest;
+import com.commerce.identity.security.dto.response.LoginResponse;
+
+public interface AuthService {
+    // Login takes email+password, returns accessToken (JWT in MT14) + user profile
+    LoginResponse login(LoginRequest request);
+}
+```
+
+---
+
+### `AuthServiceImpl.java`
+
+**Path:** `src/main/java/com/commerce/identity/security/AuthServiceImpl.java`
+**Created in:** MT13 | **Updated in:** MT14 (inject `JwtService`, replace placeholder `"eyz..."` with `jwtService.issueToken(user)`)
+**Purpose:** Business logic for login. Uses Spring Security's `AuthenticationManager` to validate credentials (lookup via CustomUserDetailsService + BCrypt password match + status checks), extracts authenticated principal, returns LoginResponse with placeholder token (MT14 wires real JWT).
+
+**Link:** [MT13 login endpoint](revision/MT13_login_endpoint.md)
+
+```java
+package com.commerce.identity.security;
+
+import com.commerce.identity.security.dto.request.LoginRequest;
+import com.commerce.identity.security.dto.response.LoginResponse;
+import com.commerce.identity.user.UserMapper;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@RequiredArgsConstructor
+public class AuthServiceImpl implements AuthService {
+
+    // Injected from SecurityConfig's @Bean AuthenticationManager definition
+    private final AuthenticationManager authenticationManager;
+    // Reused from user feature slice for entity → DTO conversion
+    private final UserMapper userMapper;
+
+    @Override
+    @Transactional                                              // Redundant for effectively-read-only auth flow; harmless
+    public LoginResponse login(LoginRequest request) {
+        // Build unauthenticated token with raw credentials.
+        // AuthenticationManager internally:
+        //   1. Calls CustomUserDetailsService.loadUserByUsername(email) → CustomUserDetails
+        //   2. PasswordEncoder.matches(input, userDetails.getPassword()) — BCrypt comparison
+        //   3. Checks isEnabled/isAccountNonExpired/isAccountNonLocked/isCredentialsNonExpired
+        //   4. On success: returns Authentication with populated principal + authorities
+        //   5. On failure: throws typed exception (BadCredentials/Disabled/Locked/Expired)
+        Authentication authentication = authenticationManager.authenticate(
+            UsernamePasswordAuthenticationToken.unauthenticated(request.email(), request.password())
+        );
+
+        // Cast principal — safe because our UserDetailsService always returns CustomUserDetails
+        // Cast gives access to our custom getUser() method (not in UserDetails interface)
+        CustomUserDetails user = (CustomUserDetails) authentication.getPrincipal();
+
+        // TODO MT14: replace placeholder with jwtService.issueToken(user) — real JWT
+        String accessToken = "eyz...";
+
+        // Convert UserEntity → safe outbound DTO (no passwordHash in UserResponse → LoginResponse)
+        return userMapper.toLoginResponse(accessToken, user.getUser());
+    }
+}
+```
+
+---
+
+### `AuthController.java`
+
+**Path:** `src/main/java/com/commerce/identity/security/AuthController.java`
+**Created in:** MT13
+**Purpose:** REST endpoint for login. POST `/api/v1/auth/login` returns `LoginResponse` with 200 OK (not 201 — login is action completion, not resource creation).
+
+**Link:** [MT13 login endpoint](revision/MT13_login_endpoint.md)
+
+```java
+package com.commerce.identity.security;
+
+import com.commerce.identity.security.dto.request.LoginRequest;
+import com.commerce.identity.security.dto.response.LoginResponse;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/v1/auth")                              // NEW base path — separates auth from user management
+@RequiredArgsConstructor
+public class AuthController {
+
+    private final AuthService authService;                   // interface injection (DIP)
+
+    @PostMapping("/login")                                    // final URL: POST /api/v1/auth/login
+    public ResponseEntity<LoginResponse> login(
+            @Valid @RequestBody LoginRequest request) {       // @Valid triggers Bean Validation on DTO
+        LoginResponse response = authService.login(request);
+        // 200 OK (NOT 201 Created) — login is an action, not a resource creation
+        // No Location header — nothing to point to
+        return ResponseEntity.ok(response);
+    }
+}
+```
+
+---
+
+### `LoginRequest.java`
+
+**Path:** `src/main/java/com/commerce/identity/security/dto/request/LoginRequest.java`
+**Created in:** MT13
+**Purpose:** Inbound DTO for login. Record (immutable) with validation. `toString()` override CRITICAL — prevents password leak in logs (same security rationale as CreateUserRequest MT8).
+
+**Link:** [MT13 login endpoint](revision/MT13_login_endpoint.md)
+
+```java
+package com.commerce.identity.security.dto.request;
+
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
+
+public record LoginRequest(
+    @NotBlank(message = "Email is a required field")
+    @Email(message = "Please enter a valid email")
+    String email,
+
+    @NotBlank(message = "Password is a required field")
+    // NOTE: no @Size(min=8) on password — login validates "present", not "strong"
+    // (user may be entering old/wrong password; don't gate on length)
+    String password
+) {
+    // CRITICAL: password MUST NEVER appear in logs
+    // Default record toString() includes all fields → password leak
+    // Override selectively shows only email (safe for debugging)
+    @Override
+    public String toString() {
+        return "LoginRequest : [" + email + "]";
+    }
+}
+```
+
+---
+
+### `LoginResponse.java`
+
+**Path:** `src/main/java/com/commerce/identity/security/dto/response/LoginResponse.java`
+**Created in:** MT13
+**Purpose:** Outbound DTO for login success. Contains JWT access token (placeholder in MT13, real JWT in MT14) + full user profile.
+
+**Link:** [MT13 login endpoint](revision/MT13_login_endpoint.md)
+
+```java
+package com.commerce.identity.security.dto.response;
+
+import com.commerce.identity.user.dto.response.UserResponse;
+
+public record LoginResponse(
+    String accessToken,       // JWT for Authorization: Bearer header on subsequent requests
+                               // Empty placeholder in MT13, real JWT populated by JwtService (MT14)
+    UserResponse user          // Profile upfront — prevents immediate /me call after login (perf)
+                               // No refreshToken yet — MT28 adds separately (can extend LoginResponse without breaking contract)
+) {}
+```
+
+---
+
+### `JwtProperties.java`
+
+**Path:** `src/main/java/com/commerce/identity/config/JwtProperties.java`
+**Created in:** MT14
+**Purpose:** Type-safe JWT configuration — binds `jwt.*` properties from application-{profile}.properties. Record form, immutable. Validated at startup (startup fails if secret < 32 bytes OR any field missing).
+
+**Link:** [MT14 JwtService + Properties](revision/MT14_jwt_service.md)
+
+```java
+package com.commerce.identity.config;
+
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.validation.annotation.Validated;
+
+import java.time.Duration;
+
+// @ConfigurationProperties: binds jwt.* properties from application.properties to record fields
+// Spring converts strings: "1h" → Duration (Spring Boot's DurationStyle parser)
+@ConfigurationProperties(prefix = "jwt")
+// @Validated: triggers Jakarta validation at bean creation (startup) — fail-fast on bad config
+@Validated
+public record JwtProperties(
+    @NotBlank                                       // required, non-empty, non-whitespace
+    @Size(min = 32)                                  // HS256 minimum key size (HMAC-SHA256 outputs 256 bits)
+    String secret,
+
+    @NotNull                                         // Duration object can't be null (not @NotBlank — that's for strings)
+    Duration expiration,                              // e.g., "1h" from properties → Duration.ofHours(1)
+
+    @NotBlank
+    String issuer                                     // "iss" claim in every JWT — verifier checks match
+) {}
+```
+
+**Activation:** registered as bean via `@EnableConfigurationProperties(JwtProperties.class)` on `IdentityServiceApplication` (MT14 update).
+
+---
+
+### `JwtService.java`
+
+**Path:** `src/main/java/com/commerce/identity/security/jwt/JwtService.java`
+**Created in:** MT14
+**Purpose:** JWT creation + verification. `issueToken` builds signed JWT from UserDetails (called by AuthServiceImpl on login). `extractSubject`/`extractExpiration`/`extractRole` verify + decode claims (will be called by JwtAuthenticationFilter MT15+). `isTokenValid` business check (subject matches current user).
+
+**Link:** [MT14 JwtService + Properties](revision/MT14_jwt_service.md)
+
+**New sub-package `security/jwt/`** — isolates JWT infrastructure from other security classes. As JWT grows (filter MT15, JWKS MT31), stays organized.
+
+```java
+package com.commerce.identity.security.jwt;
+
+import com.commerce.identity.config.JwtProperties;
+import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.security.Keys;
+import jakarta.annotation.PostConstruct;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.stereotype.Service;
+
+import javax.crypto.SecretKey;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.Date;
+
+@Service                                            // business/service layer stereotype
+@RequiredArgsConstructor                            // Lombok constructor for final jwtProperties
+public class JwtService {
+
+    private final JwtProperties jwtProperties;      // injected — from @EnableConfigurationProperties
+    private SecretKey secretKey;                    // NOT final — built in @PostConstruct
+
+    // Runs AFTER constructor + DI complete (bean lifecycle hook)
+    // Perfect for derived state (secretKey derived from jwtProperties.secret())
+    // Constructor should stay side-effect-free
+    @PostConstruct
+    private void initKeys() {
+        byte[] keyBytes = jwtProperties.secret().getBytes(StandardCharsets.UTF_8);
+        // Keys.hmacShaKeyFor:
+        //   - Validates key length (≥ 32 bytes for HS256, ≥ 48 for HS384, ≥ 64 for HS512)
+        //   - Throws WeakKeyException if too short
+        //   - Wraps bytes as SecretKey (jjwt's signWith requires SecretKey object)
+        this.secretKey = Keys.hmacShaKeyFor(keyBytes);
+    }
+
+    // =============== TOKEN ISSUANCE (login flow — called by AuthServiceImpl) ===============
+
+    public String issueToken(UserDetails user) {
+        Instant now = Instant.now();
+        Instant expiry = now.plus(jwtProperties.expiration());
+
+        // Our users have exactly one role — iterator().next() grabs first authority
+        // For multi-role future: convert to List<String> claim
+        String role = user.getAuthorities().iterator().next().getAuthority();
+
+        return Jwts.builder()
+            .subject(user.getUsername())                   // "sub" claim — user email (our username)
+            .issuer(jwtProperties.issuer())                 // "iss" claim — trust-verification by downstream services
+            .issuedAt(Date.from(now))                       // "iat" claim — issued at (Unix timestamp)
+            .expiration(Date.from(expiry))                  // "exp" claim — auto-expiry; jjwt checks in parseSignedClaims
+            .claim("role", role)                            // custom claim — authorization decisions (hasRole)
+            .signWith(secretKey)                            // jjwt infers HS256/HS384/HS512 by key size (our 64-byte key → HS512)
+            .compact();                                     // produces String: base64(header).base64(payload).base64(signature)
+    }
+
+    // =============== TOKEN VERIFICATION (will be called by JwtAuthenticationFilter MT15) ===============
+    // Repetitive extractors (not generic) — chosen for clarity during learning phase
+    // Future refactor: generic <T> T extractClaim(String, Function<Claims, T>) helper
+
+    public String extractSubject(String token) {
+        Claims claims = Jwts.parser()
+            .verifyWith(secretKey)                          // signature verification with our key
+            .build()
+            .parseSignedClaims(token)                       // throws if invalid/expired/tampered
+            .getPayload();                                  // Claims = payload JSON as Map-like object
+        return claims.getSubject();
+    }
+
+    public Date extractExpiration(String token) {
+        Claims claims = Jwts.parser().verifyWith(secretKey).build().parseSignedClaims(token).getPayload();
+        return claims.getExpiration();
+    }
+
+    public String extractRole(String token) {
+        Claims claims = Jwts.parser().verifyWith(secretKey).build().parseSignedClaims(token).getPayload();
+        return claims.get("role", String.class);            // custom claim extraction with type cast
+    }
+
+    // Business logic: token's subject matches current user?
+    // Note: expiration auto-checked by parseSignedClaims (throws ExpiredJwtException)
+    public boolean isTokenValid(String token, UserDetails user) {
+        String subject = extractSubject(token);
+        return subject.equals(user.getUsername());
+    }
+}
+```
+
+**Key design decisions:**
+- **`UserDetails` parameter** (interface) over `CustomUserDetails` (concrete) — minimum coupling, reusable for future OAuth2/LDAP UserDetails impls (Dependency Inversion Principle)
+- **Minimal 5 claims** (sub/iss/iat/exp/role) — industry best practice; no firstName/lastName/email (bandwidth/staleness/PII concerns)
+- **HS512 auto-selected** by jjwt because our 64-byte secret triggers that algorithm (stronger than HS256 we initially planned; no code change needed; MT31 replaces with RS256 anyway)
 
 ---
 

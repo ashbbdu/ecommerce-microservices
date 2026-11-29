@@ -4,7 +4,26 @@
     <option name="autoReloadType" value="SELECTIVE" />
   </component>
   <component name="ChangeListManager">
-    <list default="true" id="16798b4b-43a6-495c-8380-b1ea3b742edd" name="Changes" comment="" />
+    <list default="true" id="16798b4b-43a6-495c-8380-b1ea3b742edd" name="Changes" comment="">
+      <change afterPath="$PROJECT_DIR$/.idea/vcs.xml" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/identity-service-v2/src/main/java/com/commerce/identity/config/JwtProperties.java" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/identity-service-v2/src/main/java/com/commerce/identity/security/AuthController.java" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/identity-service-v2/src/main/java/com/commerce/identity/security/AuthService.java" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/identity-service-v2/src/main/java/com/commerce/identity/security/AuthServiceImpl.java" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/identity-service-v2/src/main/java/com/commerce/identity/security/dto/request/LoginRequest.java" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/identity-service-v2/src/main/java/com/commerce/identity/security/dto/response/LoginResponse.java" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/identity-service-v2/src/main/java/com/commerce/identity/security/jwt/JwtService.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/identity-service-v2/docs/claude/CODEBASE_GUIDE.md" beforeDir="false" afterPath="$PROJECT_DIR$/identity-service-v2/docs/claude/CODEBASE_GUIDE.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/identity-service-v2/docs/claude/MASTER_PLAN.md" beforeDir="false" afterPath="$PROJECT_DIR$/identity-service-v2/docs/claude/MASTER_PLAN.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/identity-service-v2/docs/claude/revision/INDEX.md" beforeDir="false" afterPath="$PROJECT_DIR$/identity-service-v2/docs/claude/revision/INDEX.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/identity-service-v2/pom.xml" beforeDir="false" afterPath="$PROJECT_DIR$/identity-service-v2/pom.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/identity-service-v2/src/main/java/com/commerce/identity/IdentityServiceApplication.java" beforeDir="false" afterPath="$PROJECT_DIR$/identity-service-v2/src/main/java/com/commerce/identity/IdentityServiceApplication.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/identity-service-v2/src/main/java/com/commerce/identity/security/SecurityConfig.java" beforeDir="false" afterPath="$PROJECT_DIR$/identity-service-v2/src/main/java/com/commerce/identity/security/SecurityConfig.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/identity-service-v2/src/main/java/com/commerce/identity/user/UserMapper.java" beforeDir="false" afterPath="$PROJECT_DIR$/identity-service-v2/src/main/java/com/commerce/identity/user/UserMapper.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/identity-service-v2/src/main/resources/application-dev.properties" beforeDir="false" afterPath="$PROJECT_DIR$/identity-service-v2/src/main/resources/application-dev.properties" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/identity-service-v2/src/main/resources/application-prod.properties" beforeDir="false" afterPath="$PROJECT_DIR$/identity-service-v2/src/main/resources/application-prod.properties" afterDir="false" />
+    </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
     <option name="HIGHLIGHT_NON_ACTIVE_CHANGELIST" value="false" />
@@ -18,6 +37,9 @@
         <option value="Class" />
       </list>
     </option>
+  </component>
+  <component name="Git.Settings">
+    <option name="RECENT_GIT_ROOT_PATH" value="$PROJECT_DIR$" />
   </component>
   <component name="JpbToolWindowState">
     <option name="isToolWindowVisible" value="false" />
@@ -37,22 +59,24 @@
     <option name="hideEmptyMiddlePackages" value="true" />
     <option name="showLibraryContents" value="true" />
   </component>
-  <component name="PropertiesComponent">{
-  &quot;keyToString&quot;: {
-    &quot;RunOnceActivity.ShowReadmeOnStart&quot;: &quot;true&quot;,
-    &quot;kotlin-language-version-configured&quot;: &quot;true&quot;,
-    &quot;last_opened_file_path&quot;: &quot;/Users/ashishsrivastava/Documents/Personal/ecommerce-microservice&quot;,
-    &quot;onboarding.tips.debug.path&quot;: &quot;/Users/ashishsrivastava/Documents/Personal/ecommerce-microservice/identity-service/product-service/src/Main.java&quot;,
-    &quot;project.structure.last.edited&quot;: &quot;Modules&quot;,
-    &quot;project.structure.proportion&quot;: &quot;0.15&quot;,
-    &quot;project.structure.side.proportion&quot;: &quot;0.3505747&quot;
+  <component name="PropertiesComponent"><![CDATA[{
+  "keyToString": {
+    "RunOnceActivity.ShowReadmeOnStart": "true",
+    "SHARE_PROJECT_CONFIGURATION_FILES": "true",
+    "git-widget-placeholder": "master",
+    "kotlin-language-version-configured": "true",
+    "last_opened_file_path": "/Users/ashishsrivastava/Documents/Personal/ecommerce-microservice",
+    "onboarding.tips.debug.path": "/Users/ashishsrivastava/Documents/Personal/ecommerce-microservice/identity-service/product-service/src/Main.java",
+    "project.structure.last.edited": "Modules",
+    "project.structure.proportion": "0.15",
+    "project.structure.side.proportion": "0.3505747"
   },
-  &quot;keyToStringList&quot;: {
-    &quot;com.intellij.ide.scratch.ScratchImplUtil$2/New Scratch File&quot;: [
-      &quot;GitIgnore&quot;
+  "keyToStringList": {
+    "com.intellij.ide.scratch.ScratchImplUtil$2/New Scratch File": [
+      "GitIgnore"
     ]
   }
-}</component>
+}]]></component>
   <component name="RecentsManager">
     <key name="MoveFile.RECENT_KEYS">
       <recent name="$PROJECT_DIR$/identity-service" />
