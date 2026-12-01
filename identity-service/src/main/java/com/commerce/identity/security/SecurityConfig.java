@@ -31,7 +31,7 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain filterChain (HttpSecurity http) throws Exception {
         JwtAuthenticationFilter jwtFilter = new JwtAuthenticationFilter(
-                jwtService, userDetailsService, errorWriter
+                jwtService, userDetailsService, errorWriter // since we have used @RequiredArgsConstructor in JwtAuthenticationFilter that is why we are using like this and @Component is not used so unable to inject the dependency directly
         );
 
         http.formLogin(AbstractHttpConfigurer::disable)

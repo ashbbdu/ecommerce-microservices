@@ -4,7 +4,7 @@
 >
 > **Deep concept explanations** live in `revision/MT{N}_*.md` notes. This file focuses on code-level per-line intent.
 >
-> **Last updated:** 2026-11-30 (through MT14)
+> **Last updated:** 2026-11-30 (through MT15)
 
 ---
 
@@ -56,6 +56,8 @@
    - [`dto/request/LoginRequest.java`](#loginrequestjava) **(MT13)**
    - [`dto/response/LoginResponse.java`](#loginresponsejava) **(MT13)**
    - [`jwt/JwtService.java`](#jwtservicejava) **(MT14)**
+   - [`jwt/JwtAuthenticationFilter.java`](#jwtauthenticationfilterjava) **(MT15)**
+   - [`SecurityErrorResponseWriter.java`](#securityerrorresponsewriterjava) **(MT15)**
 9. [Resources](#resources)
    - [`application.properties`](#applicationproperties)
    - [`application-dev.properties`](#application-devproperties)
@@ -130,8 +132,10 @@ identity-service-v2/
     │   │       ├── dto/
     │   │       │   ├── request/LoginRequest.java          [MT13]
     │   │       │   └── response/LoginResponse.java        [MT13]
+    │   │       ├── SecurityErrorResponseWriter.java       [MT15]
     │   │       └── jwt/
-    │   │           └── JwtService.java                     [MT14]
+    │   │           ├── JwtService.java                     [MT14]
+    │   │           └── JwtAuthenticationFilter.java        [MT15 skeleton; MT16a-k adds branches]
     │   └── resources/
     │       ├── application.properties
     │       ├── application-dev.properties
@@ -1050,7 +1054,7 @@ Authentication + authorization infrastructure. Spring Security integration lives
 ### `SecurityConfig.java`
 
 **Path:** `src/main/java/com/commerce/identity/security/SecurityConfig.java`
-**Created in:** MT11 | **Updated in:** MT13 (added `AuthenticationManager` bean + `/api/v1/auth/**` permit)
+**Created in:** MT11 | **Updated in:** MT13 (added `AuthenticationManager` bean + `/api/v1/auth/**` permit), MT15 (added `@RequiredArgsConstructor` + 3 injections for filter construction + `addFilterBefore` wiring)
 **Purpose:** Replaces Spring Security's default auto-config. Defines filter chain: disables browser defaults, enables stateless REST patterns, permits public register + auth endpoints. Exposes `AuthenticationManager` bean for login flow (MT13).
 
 **Link:** [MT11 SecurityConfig](revision/MT11_security_config_minimal.md)
@@ -1700,6 +1704,138 @@ public class JwtService {
 - **`UserDetails` parameter** (interface) over `CustomUserDetails` (concrete) — minimum coupling, reusable for future OAuth2/LDAP UserDetails impls (Dependency Inversion Principle)
 - **Minimal 5 claims** (sub/iss/iat/exp/role) — industry best practice; no firstName/lastName/email (bandwidth/staleness/PII concerns)
 - **HS512 auto-selected** by jjwt because our 64-byte secret triggers that algorithm (stronger than HS256 we initially planned; no code change needed; MT31 replaces with RS256 anyway)
+
+---
+
+### `SecurityErrorResponseWriter.java`
+
+**Path:** `src/main/java/com/commerce/identity/security/SecurityErrorResponseWriter.java`
+**Created in:** MT15
+**Purpose:** Helper bean for filter-level JSON error responses. Servlet filter exceptions can't flow through `@RestControllerAdvice` (filters run before DispatcherServlet). This class writes `ErrorResponse` JSON directly to the servlet response — same shape as GlobalExceptionHandler responses for API consistency. Used by JwtAuthenticationFilter's validation branches (MT16a-k).
+
+**Link:** [MT15 JWT filter skeleton](revision/MT15_jwt_filter_skeleton.md)
+
+```java
+package com.commerce.identity.security;
+
+import com.commerce.identity.common.dto.response.ErrorResponse;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.http.HttpServletResponse;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Component;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+
+// @Component because this IS a Spring bean (NOT a Filter — no auto-registration conflict)
+@Component
+@RequiredArgsConstructor
+public class SecurityErrorResponseWriter {
+
+    // Spring Boot auto-configures this with sensible defaults + spring.jackson.* properties applied
+    // Singleton — reused across all filter invocations
+    private final ObjectMapper objectMapper;
+
+    // Called by JwtAuthenticationFilter branches to write structured error JSON
+    public void write(HttpServletResponse response,
+                      HttpStatus status,
+                      String message,
+                      String path) throws IOException {
+        // Set HTTP status line (e.g., "HTTP/1.1 401 Unauthorized")
+        response.setStatus(status.value());
+        // Set Content-Type: application/json header (tells client to parse as JSON)
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        // UTF-8 encoding (servlet default often ISO-8859-1 — breaks international text)
+        response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+
+        // Build ErrorResponse record (MT5) — same shape as GlobalExceptionHandler responses for consistency
+        ErrorResponse body = ErrorResponse.of(
+            status.value(),              // int 401
+            status.getReasonPhrase(),    // "Unauthorized"
+            message,                     // caller-provided
+            path                         // request URI
+        );
+
+        // Jackson serializes record → JSON, writes to response writer, flushes
+        // Alternative objectMapper.writeValueAsString() + manual write: wasteful intermediate String
+        objectMapper.writeValue(response.getWriter(), body);
+    }
+}
+```
+
+**Why not use `response.sendError()`:** triggers Spring Boot's default `/error` endpoint with generic response shape — breaks API contract consistency. Direct JSON writing gives us full control.
+
+---
+
+### `JwtAuthenticationFilter.java`
+
+**Path:** `src/main/java/com/commerce/identity/security/jwt/JwtAuthenticationFilter.java`
+**Created in:** MT15 | **Will be expanded in:** MT16a-k (11 validation branches — null header, bearer format, expired, user-not-found, etc.)
+**Purpose:** HTTP filter intercepting every request. Extracts JWT from Authorization header, verifies it via JwtService, populates SecurityContext so protected endpoints know "who's calling." MT15 is skeleton (pass-through); MT16a-k adds 11 validation branches.
+
+**Link:** [MT15 JWT filter skeleton](revision/MT15_jwt_filter_skeleton.md)
+
+```java
+package com.commerce.identity.security.jwt;
+
+import com.commerce.identity.security.SecurityErrorResponseWriter;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.web.filter.OncePerRequestFilter;
+
+import java.io.IOException;
+
+// NO @Component — Spring Boot would auto-register at servlet level
+//    + SecurityConfig's addFilterBefore registers in Spring Security's chain
+//    = DOUBLE registration → filter runs twice per request
+// Solution: no annotation; SecurityConfig constructs manually via `new`
+@RequiredArgsConstructor
+// extends OncePerRequestFilter (not plain Filter) — guarantees exactly once per HTTP request
+// regardless of dispatcher forwards/includes/error handling
+public class JwtAuthenticationFilter extends OncePerRequestFilter {
+
+    // Dependencies — Spring injects into SecurityConfig, SecurityConfig passes to this constructor
+    // UserDetailsService interface (not CustomUserDetailsService concrete) — loose coupling, future OAuth2 compat
+    private final JwtService jwtService;
+    private final UserDetailsService userDetailsService;
+    private final SecurityErrorResponseWriter errorResponseWriter;
+
+    @Override
+    protected void doFilterInternal(HttpServletRequest request,
+                                    HttpServletResponse response,
+                                    FilterChain filterChain)
+            throws ServletException, IOException {
+        // MT15 SKELETON: pass-through — no validation yet
+        //
+        // MT16a-k will add 11 validation branches here:
+        //   MT16a: null/blank Authorization header → pass through (public endpoints allowed)
+        //   MT16b: "Bearer " alone / empty token → 401 "Empty Bearer token"
+        //   MT16c: Non-Bearer scheme → 401 "Unsupported Authorization scheme"
+        //   MT16d: ExpiredJwtException → 401 "Token Expired"
+        //   MT16e: JwtException/IllegalArgumentException → 401 "Invalid Token"
+        //   MT16f: Subject null/blank → 401 "Invalid JWT subject"
+        //   MT16g: Expiration policy check (null-exp defense) → 401
+        //   MT16h: UsernameNotFoundException → 401 "User not found"
+        //   MT16i: Account status checks (disabled/locked/expired/credentials) → 401
+        //   MT16j: Subject vs user.getUsername() mismatch → 401
+        //   MT16k: Happy path → set SecurityContext + filterChain.doFilter
+
+        filterChain.doFilter(request, response);
+    }
+}
+```
+
+**Key design: filter is NOT a Spring bean**
+- No `@Component`/`@Service` annotation
+- Constructed manually in `SecurityConfig.filterChain()` via `new`
+- Dependencies passed via constructor (hybrid DI: Spring → SecurityConfig → manual → filter)
+- Single registration via `addFilterBefore` → single invocation per request
 
 ---
 
