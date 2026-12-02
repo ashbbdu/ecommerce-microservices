@@ -56,7 +56,7 @@
    - [`dto/request/LoginRequest.java`](#loginrequestjava) **(MT13)**
    - [`dto/response/LoginResponse.java`](#loginresponsejava) **(MT13)**
    - [`jwt/JwtService.java`](#jwtservicejava) **(MT14)**
-   - [`jwt/JwtAuthenticationFilter.java`](#jwtauthenticationfilterjava) **(MT15)**
+   - [`jwt/JwtAuthenticationFilter.java`](#jwtauthenticationfilterjava) **(MT15 + MT16a-k COMPLETE ✅)**
    - [`SecurityErrorResponseWriter.java`](#securityerrorresponsewriterjava) **(MT15)**
 9. [Resources](#resources)
    - [`application.properties`](#applicationproperties)
@@ -135,7 +135,7 @@ identity-service-v2/
     │   │       ├── SecurityErrorResponseWriter.java       [MT15]
     │   │       └── jwt/
     │   │           ├── JwtService.java                     [MT14]
-    │   │           └── JwtAuthenticationFilter.java        [MT15 skeleton; MT16a-k adds branches]
+    │   │           └── JwtAuthenticationFilter.java        [MT15 skeleton + MT16a-k COMPLETE ✅]
     │   └── resources/
     │       ├── application.properties
     │       ├── application-dev.properties
@@ -1772,36 +1772,44 @@ public class SecurityErrorResponseWriter {
 ### `JwtAuthenticationFilter.java`
 
 **Path:** `src/main/java/com/commerce/identity/security/jwt/JwtAuthenticationFilter.java`
-**Created in:** MT15 | **Will be expanded in:** MT16a-k (11 validation branches — null header, bearer format, expired, user-not-found, etc.)
-**Purpose:** HTTP filter intercepting every request. Extracts JWT from Authorization header, verifies it via JwtService, populates SecurityContext so protected endpoints know "who's calling." MT15 is skeleton (pass-through); MT16a-k adds 11 validation branches.
+**Created in:** MT15 | **Expanded in:** MT16a-k (ALL 11 branches COMPLETE) ✅
+**Purpose:** HTTP filter intercepting every request. Extracts JWT from Authorization header, verifies it via JwtService, populates SecurityContext so protected endpoints know "who's calling." 11 validation branches (null header → pass-through, 9 reject branches with distinct 401 messages, happy path setting SecurityContext). Bridge between stateless JWT verification and Spring's per-request stateful authentication model.
 
-**Link:** [MT15 JWT filter skeleton](revision/MT15_jwt_filter_skeleton.md)
+**Links:**
+- [MT15 JWT filter skeleton](revision/MT15_jwt_filter_skeleton.md) — structure + why no `@Component`
+- [MT16 JWT filter branches](revision/MT16_jwt_filter_branches.md) — per-branch deep dive + interview framings
 
 ```java
 package com.commerce.identity.security.jwt;
 
 import com.commerce.identity.security.SecurityErrorResponseWriter;
+import io.jsonwebtoken.ExpiredJwtException;
+import io.jsonwebtoken.JwtException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
+import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.util.Date;
 
 // NO @Component — Spring Boot would auto-register at servlet level
-//    + SecurityConfig's addFilterBefore registers in Spring Security's chain
-//    = DOUBLE registration → filter runs twice per request
+//   + SecurityConfig's addFilterBefore → DOUBLE registration → filter runs twice
 // Solution: no annotation; SecurityConfig constructs manually via `new`
 @RequiredArgsConstructor
-// extends OncePerRequestFilter (not plain Filter) — guarantees exactly once per HTTP request
-// regardless of dispatcher forwards/includes/error handling
+// OncePerRequestFilter → exactly once per HTTP request (not per dispatcher)
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
-    // Dependencies — Spring injects into SecurityConfig, SecurityConfig passes to this constructor
-    // UserDetailsService interface (not CustomUserDetailsService concrete) — loose coupling, future OAuth2 compat
+    // UserDetailsService interface (not concrete) — DIP, future OAuth2 compat
     private final JwtService jwtService;
     private final UserDetailsService userDetailsService;
     private final SecurityErrorResponseWriter errorResponseWriter;
@@ -1811,21 +1819,173 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                                     HttpServletResponse response,
                                     FilterChain filterChain)
             throws ServletException, IOException {
-        // MT15 SKELETON: pass-through — no validation yet
-        //
-        // MT16a-k will add 11 validation branches here:
-        //   MT16a: null/blank Authorization header → pass through (public endpoints allowed)
-        //   MT16b: "Bearer " alone / empty token → 401 "Empty Bearer token"
-        //   MT16c: Non-Bearer scheme → 401 "Unsupported Authorization scheme"
-        //   MT16d: ExpiredJwtException → 401 "Token Expired"
-        //   MT16e: JwtException/IllegalArgumentException → 401 "Invalid Token"
-        //   MT16f: Subject null/blank → 401 "Invalid JWT subject"
-        //   MT16g: Expiration policy check (null-exp defense) → 401
-        //   MT16h: UsernameNotFoundException → 401 "User not found"
-        //   MT16i: Account status checks (disabled/locked/expired/credentials) → 401
-        //   MT16j: Subject vs user.getUsername() mismatch → 401
-        //   MT16k: Happy path → set SecurityContext + filterChain.doFilter
+        String authHeader = request.getHeader("Authorization");
 
+        // MT16a — no/blank header → let authorization layer decide
+        //   public endpoints (/register, /login) pass; protected endpoints fail at AuthorizationFilter with 403
+        //   isBlank() catches "   " whitespace-only (vs isEmpty which doesn't)
+        if (authHeader == null || authHeader.isBlank()) {
+            filterChain.doFilter(request, response);
+            return;   // CRITICAL: without return, next branch NPEs on authHeader
+        }
+
+        // MT16b — non-Bearer scheme → 401
+        //   "Bearer " with trailing space catches both wrong-scheme ("Basic xyz") AND
+        //   "Bearer" alone (no space) in one check
+        //   Case-sensitive — industry convention (RFC 6750 allows CI but strict is safer)
+        if (!authHeader.startsWith("Bearer ")) {
+            errorResponseWriter.write(response, HttpStatus.UNAUTHORIZED,
+                    "Unsupported Authorization scheme", request.getRequestURI());
+            return;
+        }
+
+        // MT16c — empty token after Bearer → 401
+        //   substring(7) safe because MT16b guaranteed "Bearer " prefix (length ≥ 7)
+        //   .trim() defense vs clients that send "Bearer   " (trailing spaces)
+        //   Specific "Empty Bearer token" message > generic "Invalid Token" from downstream parse failure
+        String token = authHeader.substring(7).trim();
+        if (token.isEmpty()) {
+            errorResponseWriter.write(response, HttpStatus.UNAUTHORIZED,
+                    "Empty Bearer token", request.getRequestURI());
+            return;
+        }
+
+        // MT16d — expired token → 401 "Token Expired"
+        //   jjwt's parseSignedClaims() AUTO-validates `exp` atomically with signature verify
+        //   → ExpiredJwtException thrown during extractSubject; can't be checked via extractExpiration (same exception there)
+        //   subject declared OUTSIDE try — needed in MT16f (null check), MT16h (loadUserByUsername), MT16j (mismatch)
+        //   Catch specific-first (ExpiredJwtException extends JwtException) — Java requires subclass before superclass
+        //   "Token Expired" distinct from "Invalid Token" (MT16e) → frontend routes to refresh-token flow vs force-logout
+        // MT16e — any other jjwt failure + IllegalArgumentException defense → 401 "Invalid Token"
+        //   Covers ~12 jjwt exception types: Malformed, Signature(tampered), Unsupported alg, MissingClaim, IncorrectClaim, etc.
+        //   Multi-catch `|` dedups body across two distinct hierarchies (JwtException + java.lang.IllegalArgumentException)
+        //   Generic message deliberate — per-subclass granularity leaks attack intel (OWASP; security verbose-internal-terse-external)
+        //   Forward-compatible — new jjwt subclasses in future versions auto-handled via parent catch
+        String subject;
+        try {
+            subject = jwtService.extractSubject(token);
+        } catch (ExpiredJwtException e) {
+            errorResponseWriter.write(response, HttpStatus.UNAUTHORIZED,
+                    "Token Expired", request.getRequestURI());
+            return;
+        } catch (JwtException | IllegalArgumentException e) {
+            errorResponseWriter.write(response, HttpStatus.UNAUTHORIZED,
+                    "Invalid Token", request.getRequestURI());
+            return;
+        }
+
+        // MT16f — null/blank subject defense → 401 "Invalid JWT subject"
+        //   RFC 7519: `sub` claim is OPTIONAL — jjwt returns null if absent in payload JSON
+        //   Without this: MT16h's loadUserByUsername(null) → NPE → 500
+        //   `isBlank()` catches "", "   ", "\t\n" — any whitespace-only crafted subject
+        //   Short-circuit `null` check first prevents NPE on .isBlank()
+        //   Distinct "Invalid JWT subject" (token-bug) vs MT16h "User not found" (user-missing) vs MT16e "Invalid Token" (parse-failure)
+        if (subject == null || subject.isBlank()) {
+            errorResponseWriter.write(response, HttpStatus.UNAUTHORIZED,
+                    "Invalid JWT subject", request.getRequestURI());
+            return;
+        }
+
+        // MT16g — null-exp policy defense → 401 "Invalid Token"
+        //   RFC 7519: `exp` is OPTIONAL. Our business policy: REQUIRED.
+        //   MT16d catches past-exp via ExpiredJwtException (jjwt auto-validates when present);
+        //   this catches the silent-pass gap when exp is ABSENT (perpetual-token attack surface).
+        //   Safe to call extractExpiration here — MT16d/e already proved parse succeeds;
+        //   if exp absent → claims.getExpiration() returns null, no throw.
+        //   Only null-check — MT16d owns "past" semantics. Separation of concerns, no duplicate clock-skew logic.
+        //   Generic "Invalid Token" message — "Missing expiration" would leak policy to attackers.
+        //   OWASP A01 (Broken Access Control) defense vs leaked-key, buggy-sibling-service, own-regression.
+        Date expiration = jwtService.extractExpiration(token);
+        if (expiration == null) {
+            errorResponseWriter.write(response, HttpStatus.UNAUTHORIZED,
+                    "Invalid Token", request.getRequestURI());
+            return;
+        }
+
+        // MT16h — DB user lookup; UsernameNotFoundException → 401 "User not found"
+        //   Stateless-JWT + stateful-authorization hybrid pattern:
+        //     JWT = authentication fact (who claims to be who);
+        //     DB  = authorization fact (do they still exist + current state)
+        //   Catches deleted-user scenarios (crypto-valid token after admin deletion)
+        //   ~1 DB query per authenticated request — mitigated via Redis cache in Phase 5
+        //   UserDetails interface type (NOT CustomUserDetails) for DIP + future OAuth2/SSO compat
+        //   Reuses `subject` from MT16d — don't re-extract (wasteful + uncaught exception risk)
+        //   `userDetails` declared outside try — reused in MT16i (status), MT16j (mismatch), MT16k (SecurityContext)
+        UserDetails userDetails;
+        try {
+            userDetails = userDetailsService.loadUserByUsername(subject);
+        } catch (UsernameNotFoundException ex) {
+            errorResponseWriter.write(response, HttpStatus.UNAUTHORIZED,
+                    "User not found", request.getRequestURI());
+            return;
+        }
+
+        // MT16i — account status checks (4 separate branches, distinct messages)
+        //   Continuous enforcement: login-time check happens in AuthenticationManager,
+        //   but token-level re-check gives admin REAL-TIME revocation power (disable in DB → immediate fail)
+        //   4 separate `if`s over compound `&&` — distinct messages for ops debugging + easier per-check logging
+        //   "Non" naming trap: isAccountNonLocked() == true means OK (safe default = true)
+        //   Spring alternative: `new AccountStatusUserDetailsChecker().check(userDetails)` + typed exception handlers
+        //   We did manual for explicit response-format control pre-MT17 ExceptionHandler infrastructure
+        if (!userDetails.isEnabled()) {
+            errorResponseWriter.write(response, HttpStatus.UNAUTHORIZED,
+                    "Account disabled", request.getRequestURI());
+            return;
+        }
+        if (!userDetails.isAccountNonLocked()) {
+            errorResponseWriter.write(response, HttpStatus.UNAUTHORIZED,
+                    "Account locked", request.getRequestURI());
+            return;
+        }
+        if (!userDetails.isAccountNonExpired()) {
+            errorResponseWriter.write(response, HttpStatus.UNAUTHORIZED,
+                    "Account expired", request.getRequestURI());
+            return;
+        }
+        if (!userDetails.isCredentialsNonExpired()) {
+            errorResponseWriter.write(response, HttpStatus.UNAUTHORIZED,
+                    "Credentials expired", request.getRequestURI());
+            return;
+        }
+
+        // MT16j — subject vs loaded username mismatch → 401 "Invalid principal"
+        //   Final sanity check before SecurityContext build
+        //   Catches case-normalization divergence (DB vs token), UserDetailsService fuzzy-match bugs, DB identity swaps
+        //   Zero cost — single string compare, defense-in-depth
+        //   Case-sensitive deliberate — we enforce lowercase at registration
+        //   "Invalid principal" = conventional security terminology, no internals leak
+        //   Interview-adjacent: CVE-2020-9484 Tomcat case-insensitive session ID — case-norm is real attack surface
+        if (!subject.equals(userDetails.getUsername())) {
+            errorResponseWriter.write(response, HttpStatus.UNAUTHORIZED,
+                    "Invalid principal", request.getRequestURI());
+            return;
+        }
+
+        // MT16k — HAPPY PATH: build Authentication object + set SecurityContext
+        //   .authenticated() 3-arg static factory (NOT .unauthenticated() 2-arg which is for AuthenticationManager verification)
+        //   principal = UserDetails; credentials = null (post-auth, Spring wipes; token leak anti-pattern); authorities = ROLE_* from CustomUserDetails
+        //   setDetails: attaches remote IP + session ID (WebAuthenticationDetailsSource) for audit logging / debugging
+        //   SecurityContextHolder uses ThreadLocal<SecurityContext> — per-request per-thread, no cross-request pollution
+        //   NO manual cleanup — SecurityContextPersistenceFilter clears thread-local at request end
+        //   NO return after doFilter — MT16k is terminal; method ends naturally
+        //   Downstream readers: AuthorizationFilter (URL rules), @PreAuthorize (method rules), @AuthenticationPrincipal (controller injection)
+        UsernamePasswordAuthenticationToken authentication =
+                UsernamePasswordAuthenticationToken.authenticated(
+                        userDetails,
+                        null,
+                        userDetails.getAuthorities()
+                );
+        authentication.setDetails(
+                new WebAuthenticationDetailsSource().buildDetails(request)
+        );
+        SecurityContextHolder.getContext().setAuthentication(authentication);
+        //   g: null-exp policy defense → 401
+        //   h: UsernameNotFoundException → 401 "User not found"
+        //   i: account status checks (disabled/locked/expired/credentials) → 401
+        //   j: subject vs user.getUsername() mismatch → 401
+        //   k: HAPPY PATH — build UsernamePasswordAuthenticationToken(authenticated), set SecurityContext
+
+        // Temporary pass-through until MT16k wires happy-path SecurityContext
         filterChain.doFilter(request, response);
     }
 }
@@ -1836,6 +1996,29 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 - Constructed manually in `SecurityConfig.filterChain()` via `new`
 - Dependencies passed via constructor (hybrid DI: Spring → SecurityConfig → manual → filter)
 - Single registration via `addFilterBefore` → single invocation per request
+
+**Branch decision table (so far)**
+
+| Branch | Trigger | Response | Rationale |
+|---|---|---|---|
+| MT16a | No/blank Authorization header | Pass-through to next filter | Separation: auth filter extracts credentials when present; authz filter decides if required |
+| MT16b | Scheme is not `Bearer ` (with space) | 401 "Unsupported Authorization scheme" | Fail-fast on wrong scheme; prevents meaningless JWT parse attempts |
+| MT16c | `Bearer ` followed by empty/whitespace | 401 "Empty Bearer token" | Specific diagnostic > confusing `MalformedJwtException` downstream |
+| MT16d | Valid structure/signature, `exp` in past | 401 "Token Expired" | Enables frontend refresh-token UX; distinct from "Invalid Token" |
+| MT16e | Malformed/tampered/unsupported/null-arg | 401 "Invalid Token" | Generic catch-all, ~12 jjwt exception types, no attack intel leak |
+| MT16f | Null/blank subject after parse | 401 "Invalid JWT subject" | Prevents downstream NPE; distinguishes token-bug from user-missing |
+| MT16g | `exp` claim absent (missing entirely) | 401 "Invalid Token" | Enforces business policy (exp required); prevents perpetual-credential attack |
+| MT16h | User not in DB (deleted / never existed) | 401 "User not found" | Stateless-JWT + stateful-authz hybrid; DB lookup via `loadUserByUsername` |
+| MT16i | Account disabled/locked/expired/creds-expired | 401 (4 distinct messages) | Continuous state enforcement; real-time admin revocation; "Non" naming |
+| MT16j | subject ≠ userDetails.getUsername() | 401 "Invalid principal" | Final sanity; catches case-norm + UserDetailsService drift bugs |
+| **MT16k** | **All checks pass** | **Authenticated — SecurityContext populated** | **THE authentication step; bridge from stateless JWT to Spring's per-request model** |
+
+**Why NOT use `extractExpiration()` to check expiry**
+- `extractExpiration()` calls `parseSignedClaims()` internally
+- jjwt auto-validates `exp` during parse → throws `ExpiredJwtException` BEFORE `claims.getExpiration()` reached
+- Expired token → method throws, can't return the Date
+- Disabling jjwt validation via fake `.clock()` + manual check = anti-pattern (loses clock-skew tolerance, duplicates library logic, "roll your own crypto" smell)
+- `extractExpiration()` method stays for post-successful-parse uses: logging, refresh-token eligibility (MT28), client hints
 
 ---
 

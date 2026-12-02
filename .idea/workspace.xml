@@ -5,14 +5,11 @@
   </component>
   <component name="ChangeListManager">
     <list default="true" id="16798b4b-43a6-495c-8380-b1ea3b742edd" name="Changes" comment="">
-      <change afterPath="$PROJECT_DIR$/identity-service-v2/src/main/java/com/commerce/identity/security/SecurityErrorResponseWriter.java" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/identity-service-v2/src/main/java/com/commerce/identity/security/jwt/JwtAuthenticationFilter.java" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/identity-service-v2/docs/claude/CODEBASE_GUIDE.md" beforeDir="false" afterPath="$PROJECT_DIR$/identity-service-v2/docs/claude/CODEBASE_GUIDE.md" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/identity-service-v2/docs/claude/MASTER_PLAN.md" beforeDir="false" afterPath="$PROJECT_DIR$/identity-service-v2/docs/claude/MASTER_PLAN.md" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/identity-service-v2/docs/claude/revision/INDEX.md" beforeDir="false" afterPath="$PROJECT_DIR$/identity-service-v2/docs/claude/revision/INDEX.md" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/identity-service-v2/src/main/java/com/commerce/identity/security/SecurityConfig.java" beforeDir="false" afterPath="$PROJECT_DIR$/identity-service-v2/src/main/java/com/commerce/identity/security/SecurityConfig.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/identity-service/src/main/java/com/commerce/identity/security/SecurityConfig.java" beforeDir="false" afterPath="$PROJECT_DIR$/identity-service/src/main/java/com/commerce/identity/security/SecurityConfig.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/identity-service-v2/src/main/java/com/commerce/identity/security/jwt/JwtAuthenticationFilter.java" beforeDir="false" afterPath="$PROJECT_DIR$/identity-service-v2/src/main/java/com/commerce/identity/security/jwt/JwtAuthenticationFilter.java" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -52,6 +49,7 @@
   <component name="PropertiesComponent"><![CDATA[{
   "keyToString": {
     "RunOnceActivity.ShowReadmeOnStart": "true",
+    "RunOnceActivity.git.unshallow": "true",
     "SHARE_PROJECT_CONFIGURATION_FILES": "true",
     "git-widget-placeholder": "master",
     "kotlin-language-version-configured": "true",

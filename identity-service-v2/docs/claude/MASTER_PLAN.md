@@ -36,15 +36,16 @@ type: project
 ### Phase 3 — JWT (branch-by-branch)
 - [x] **MT14** — `config/JwtProperties` record (`@ConfigurationProperties(prefix="jwt")` + `@Validated` + `@Size(min=32)`, `Duration expiration`, `issuer`) + `security/jwt/JwtService` (`@PostConstruct initKeys` building SecretKey via `Keys.hmacShaKeyFor`; `issueToken(UserDetails)` with sub/iss/iat/exp/role claims; `extractSubject/Expiration/Role` repetitive extractors; `isTokenValid` subject-match). pom.xml: jjwt-api + jjwt-impl (runtime) + jjwt-jackson (runtime) + configuration-processor. Main class: `@EnableConfigurationProperties(JwtProperties.class)`. AuthServiceImpl: placeholder `"eyz..."` → `jwtService.issueToken(user)`. Minimal JWT (sub/iss/iat/exp/role); firstName/lastName removed per industry best practice. jjwt auto-selected HS512 because key is 64 bytes (will migrate to RS256 in MT31). ✅ 2026-11-30 (revision note: `revision/MT14_jwt_service.md`)
 - [x] **MT15** — `security/jwt/JwtAuthenticationFilter` skeleton (`extends OncePerRequestFilter`, `@RequiredArgsConstructor` + 3 final deps — JwtService, UserDetailsService, SecurityErrorResponseWriter; `doFilterInternal` pass-through). NO `@Component` (avoids double registration). `security/SecurityErrorResponseWriter` (`@Component`, ObjectMapper-injected, writes ErrorResponse JSON to servlet response — MT5 shape parity with GlobalExceptionHandler). SecurityConfig: `@RequiredArgsConstructor` + 3 new injections + manual `new JwtAuthenticationFilter(...)` + `addFilterBefore(..., UsernamePasswordAuthenticationFilter.class)`. ✅ 2026-11-30 (revision note: `revision/MT15_jwt_filter_skeleton.md`)
-- [ ] **MT16a-k** — 11 branches of filter: null header → happy path (each as distinct micro-task)
+- [x] **MT16a-k** — 11 branches of filter COMPLETE ✅: a (null/blank header → pass-through), b (non-Bearer scheme → 401), c (empty token → 401), d (ExpiredJwtException → 401 "Token Expired"), e (JwtException + IllegalArgumentException multi-catch → 401 "Invalid Token", ~12 jjwt types), f (null/blank subject → 401), g (null-exp policy → 401, OWASP A01), h (`loadUserByUsername` + UsernameNotFoundException → 401 "User not found"; stateless+stateful hybrid), i (4 account status checks → distinct 401 messages; continuous enforcement; "Non" naming trap), j (subject vs userDetails.getUsername() mismatch → 401 "Invalid principal"; CVE-2020-9484 adjacent), **k (HAPPY PATH: `UsernamePasswordAuthenticationToken.authenticated()` 3-arg factory + `setDetails(WebAuthenticationDetailsSource.buildDetails(request))` + `SecurityContextHolder.getContext().setAuthentication()` → downstream AuthorizationFilter / @PreAuthorize / @AuthenticationPrincipal read thread-local; SecurityContextPersistenceFilter auto-clears at request end; credentials=null post-auth)**. JWT authentication fully functional end-to-end. ✅ 2026-12-02 (revision note: `revision/MT16_jwt_filter_branches.md`)
 - [ ] **MT17** — Wire `CustomAuthenticationEntryPoint` (401) + `CustomAccessDeniedHandler` (403)
 - [ ] **MT18** — `GET /me` with `@AuthenticationPrincipal`; admin-only endpoint with `@PreAuthorize`
 
-### Phase 4 — Testing discipline
-- [ ] **MT19** — Unit tests for `UserServiceImpl`, `AuthServiceImpl` (Mockito)
-- [ ] **MT20** — `@WebMvcTest` for `AuthController` with `MockMvc` + `jsonPath`
-- [ ] **MT21** — `@DataJpaTest` for `UserRepository` with Testcontainers MySQL
-- [ ] **MT22** — End-to-end integration test with Testcontainers
+### Phase 4 — Testing discipline — ⏸ DEFERRED (2026-12-02)
+> User decision: skip isolated tests for now. Testing will be done at **ecosystem level** after microservice integration (Phase 7/8). Portfolio argument: end-to-end tests across services > isolated unit tests.
+- [ ] ~~**MT19**~~ — Unit tests for `UserServiceImpl`, `AuthServiceImpl` (Mockito) — deferred
+- [ ] ~~**MT20**~~ — `@WebMvcTest` for `AuthController` with `MockMvc` + `jsonPath` — deferred
+- [ ] ~~**MT21**~~ — `@DataJpaTest` for `UserRepository` with Testcontainers MySQL — deferred
+- [ ] ~~**MT22**~~ — End-to-end integration test with Testcontainers — deferred
 
 ### Phase 5 — Operability
 - [ ] **MT23** — `CorrelationIdFilter` + MDC + JSON logback
