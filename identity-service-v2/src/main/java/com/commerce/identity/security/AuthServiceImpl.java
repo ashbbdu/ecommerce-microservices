@@ -5,6 +5,7 @@ import com.commerce.identity.security.dto.response.LoginResponse;
 import com.commerce.identity.security.jwt.JwtService;
 import com.commerce.identity.user.UserEntity;
 import com.commerce.identity.user.UserMapper;
+import com.commerce.identity.user.dto.response.UserResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -31,4 +32,6 @@ public class AuthServiceImpl implements AuthService{
         String accessToken = jwtService.issueToken(user);
         return userMapper.toLoginResponse(accessToken , user.getUser());
     }
+
+
 }

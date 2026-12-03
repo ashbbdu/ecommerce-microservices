@@ -1,6 +1,8 @@
 package com.commerce.identity.user;
 
 import com.commerce.identity.common.exception.ResourceAlreadyExistsException;
+import com.commerce.identity.common.exception.ResourceNotFoundException;
+import com.commerce.identity.security.CustomUserDetails;
 import com.commerce.identity.user.dto.request.CreateUserRequest;
 import com.commerce.identity.user.dto.response.UserResponse;
 import lombok.RequiredArgsConstructor;
@@ -29,4 +31,20 @@ public class UserServiceImpl implements UserService {
 
         return userMapper.toResponse(savedUser);
     }
+
+
+    @Override
+    @Transactional
+    public UserResponse approve(Long id) {
+        UserEntity user = userRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found with id: " + id));
+        user.setEnabled(true);
+        return userMapper.toResponse(user);
+    }
+
+    @Override
+    public UserResponse me(CustomUserDetails principal) {
+        return userMapper.toResponse(principal.getUser());
+    }
+
 }

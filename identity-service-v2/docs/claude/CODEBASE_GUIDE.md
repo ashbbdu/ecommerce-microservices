@@ -58,6 +58,8 @@
    - [`jwt/JwtService.java`](#jwtservicejava) **(MT14)**
    - [`jwt/JwtAuthenticationFilter.java`](#jwtauthenticationfilterjava) **(MT15 + MT16a-k COMPLETE ✅)**
    - [`SecurityErrorResponseWriter.java`](#securityerrorresponsewriterjava) **(MT15)**
+   - [`CustomAuthenticationEntryPoint.java`](#customauthenticationentrypointjava) **(MT17)**
+   - [`CustomAccessDeniedHandler.java`](#customaccessdeniedhandlerjava) **(MT17)**
 9. [Resources](#resources)
    - [`application.properties`](#applicationproperties)
    - [`application-dev.properties`](#application-devproperties)
@@ -132,7 +134,9 @@ identity-service-v2/
     │   │       ├── dto/
     │   │       │   ├── request/LoginRequest.java          [MT13]
     │   │       │   └── response/LoginResponse.java        [MT13]
-    │   │       ├── SecurityErrorResponseWriter.java       [MT15]
+    │   │       ├── SecurityErrorResponseWriter.java       [MT15 + MT17 reuse]
+    │   │       ├── CustomAuthenticationEntryPoint.java    [MT17]
+    │   │       ├── CustomAccessDeniedHandler.java         [MT17]
     │   │       └── jwt/
     │   │           ├── JwtService.java                     [MT14]
     │   │           └── JwtAuthenticationFilter.java        [MT15 skeleton + MT16a-k COMPLETE ✅]
@@ -770,8 +774,8 @@ public interface UserRepository extends JpaRepository<UserEntity, Long> {
 ### `UserService.java`
 
 **Path:** `src/main/java/com/commerce/identity/user/UserService.java`
-**Created in:** MT9
-**Purpose:** Service interface — business logic contract. Interface/impl separation enables testability + mockability. MT9 minimal (just register); MT18 adds `me()` + `approveUser()`.
+**Created in:** MT9 | **Updated in:** MT18 (added `approve(Long id)`)
+**Purpose:** Service interface — business logic contract. Interface/impl separation enables testability + mockability. MT9 minimal (just register); MT18 added `approve(Long id)` for admin approval workflow. `/me` logic lives in AuthService (session-scoped).
 
 **Link:** [MT9 service + mapper](revision/MT9_service_and_mapper.md)
 
@@ -1711,7 +1715,7 @@ public class JwtService {
 
 **Path:** `src/main/java/com/commerce/identity/security/SecurityErrorResponseWriter.java`
 **Created in:** MT15
-**Purpose:** Helper bean for filter-level JSON error responses. Servlet filter exceptions can't flow through `@RestControllerAdvice` (filters run before DispatcherServlet). This class writes `ErrorResponse` JSON directly to the servlet response — same shape as GlobalExceptionHandler responses for API consistency. Used by JwtAuthenticationFilter's validation branches (MT16a-k).
+**Purpose:** Helper bean for filter-level JSON error responses. Servlet filter exceptions can't flow through `@RestControllerAdvice` (filters run before DispatcherServlet). This class writes `ErrorResponse` JSON directly to the servlet response — same shape as GlobalExceptionHandler responses for API consistency. Used by JwtAuthenticationFilter's validation branches (MT16a-k) AND MT17 handlers (CustomAuthenticationEntryPoint + CustomAccessDeniedHandler) → 4-layer error consistency.
 
 **Link:** [MT15 JWT filter skeleton](revision/MT15_jwt_filter_skeleton.md)
 
@@ -2019,6 +2023,84 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 - Expired token → method throws, can't return the Date
 - Disabling jjwt validation via fake `.clock()` + manual check = anti-pattern (loses clock-skew tolerance, duplicates library logic, "roll your own crypto" smell)
 - `extractExpiration()` method stays for post-successful-parse uses: logging, refresh-token eligibility (MT28), client hints
+
+---
+
+### `CustomAuthenticationEntryPoint.java`
+
+**Path:** `src/main/java/com/commerce/identity/security/CustomAuthenticationEntryPoint.java`
+**Created in:** MT17
+**Purpose:** Fires when request reaches a protected URL without authentication (anonymous principal fails). Spring's `ExceptionTranslationFilter` invokes `commence()` after catching `AccessDeniedException` from `AuthorizationFilter` and determining the principal was anonymous. Converts Spring's default 403 empty-body response into a proper **401 JSON "Authentication Required"** via `SecurityErrorResponseWriter` (shape parity with GlobalExceptionHandler + MT16 filter).
+
+**Link:** [MT17 security exception handlers](revision/MT17_security_exception_handlers.md)
+
+```java
+@Component
+@RequiredArgsConstructor
+public class CustomAuthenticationEntryPoint implements AuthenticationEntryPoint {
+    private final SecurityErrorResponseWriter errorResponseWriter;
+
+    @Override
+    public void commence(HttpServletRequest request,
+                         HttpServletResponse response,
+                         AuthenticationException authException) throws IOException, ServletException {
+        errorResponseWriter.write(
+                response, HttpStatus.UNAUTHORIZED,
+                "Authentication Required", request.getRequestURI()
+        );
+    }
+}
+```
+
+**Key decisions:**
+- `@Component` SAFE here (unlike JwtAuthenticationFilter) — wired explicitly via `.exceptionHandling(...)` DSL, no double-registration risk
+- Generic message "Authentication Required" (not "Token Missing") — technology-agnostic for future OAuth2/cookies/API-key support; minimal info leak
+- `AuthenticationException` param ignored — could log for observability (deferred to Phase 5)
+
+---
+
+### `CustomAccessDeniedHandler.java`
+
+**Path:** `src/main/java/com/commerce/identity/security/CustomAccessDeniedHandler.java`
+**Created in:** MT17
+**Purpose:** Fires when request is authenticated but user lacks required role/permission (e.g., ROLE_USER hitting `@PreAuthorize("hasRole('ADMIN')")` endpoint). `ExceptionTranslationFilter` catches `AccessDeniedException` and invokes `handle()` when principal is NOT anonymous. Produces **403 JSON "Access Denied"** via `SecurityErrorResponseWriter`.
+
+**Link:** [MT17 security exception handlers](revision/MT17_security_exception_handlers.md)
+
+```java
+@Component
+@RequiredArgsConstructor
+public class CustomAccessDeniedHandler implements AccessDeniedHandler {
+    private final SecurityErrorResponseWriter errorResponseWriter;
+
+    @Override
+    public void handle(HttpServletRequest request,
+                       HttpServletResponse response,
+                       AccessDeniedException accessDeniedException) throws IOException, ServletException {
+        errorResponseWriter.write(
+                response, HttpStatus.FORBIDDEN,
+                "Forbidden , Access Denied", request.getRequestURI()
+        );
+    }
+}
+```
+
+**Key decisions:**
+- Status 403 FORBIDDEN (not 401) — user IS authenticated, just lacks permission
+- Generic "Access Denied" message — no role name leak
+- Same SecurityErrorResponseWriter reuse → 4-layer JSON shape consistency
+
+**The 401 vs 403 distinction (interview staple):**
+- **401 Unauthorized** = "I don't know who you are" → `CustomAuthenticationEntryPoint`
+- **403 Forbidden** = "I know you, but you can't do this" → `CustomAccessDeniedHandler`
+- Spring default (no handlers configured) returns **403 for both** — semantically wrong
+
+**SecurityConfig wiring:**
+```java
+.exceptionHandling(e -> e
+        .authenticationEntryPoint(authenticationEntryPoint)
+        .accessDeniedHandler(accessDeniedHandler))
+```
 
 ---
 

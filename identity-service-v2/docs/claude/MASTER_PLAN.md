@@ -37,8 +37,8 @@ type: project
 - [x] **MT14** — `config/JwtProperties` record (`@ConfigurationProperties(prefix="jwt")` + `@Validated` + `@Size(min=32)`, `Duration expiration`, `issuer`) + `security/jwt/JwtService` (`@PostConstruct initKeys` building SecretKey via `Keys.hmacShaKeyFor`; `issueToken(UserDetails)` with sub/iss/iat/exp/role claims; `extractSubject/Expiration/Role` repetitive extractors; `isTokenValid` subject-match). pom.xml: jjwt-api + jjwt-impl (runtime) + jjwt-jackson (runtime) + configuration-processor. Main class: `@EnableConfigurationProperties(JwtProperties.class)`. AuthServiceImpl: placeholder `"eyz..."` → `jwtService.issueToken(user)`. Minimal JWT (sub/iss/iat/exp/role); firstName/lastName removed per industry best practice. jjwt auto-selected HS512 because key is 64 bytes (will migrate to RS256 in MT31). ✅ 2026-11-30 (revision note: `revision/MT14_jwt_service.md`)
 - [x] **MT15** — `security/jwt/JwtAuthenticationFilter` skeleton (`extends OncePerRequestFilter`, `@RequiredArgsConstructor` + 3 final deps — JwtService, UserDetailsService, SecurityErrorResponseWriter; `doFilterInternal` pass-through). NO `@Component` (avoids double registration). `security/SecurityErrorResponseWriter` (`@Component`, ObjectMapper-injected, writes ErrorResponse JSON to servlet response — MT5 shape parity with GlobalExceptionHandler). SecurityConfig: `@RequiredArgsConstructor` + 3 new injections + manual `new JwtAuthenticationFilter(...)` + `addFilterBefore(..., UsernamePasswordAuthenticationFilter.class)`. ✅ 2026-11-30 (revision note: `revision/MT15_jwt_filter_skeleton.md`)
 - [x] **MT16a-k** — 11 branches of filter COMPLETE ✅: a (null/blank header → pass-through), b (non-Bearer scheme → 401), c (empty token → 401), d (ExpiredJwtException → 401 "Token Expired"), e (JwtException + IllegalArgumentException multi-catch → 401 "Invalid Token", ~12 jjwt types), f (null/blank subject → 401), g (null-exp policy → 401, OWASP A01), h (`loadUserByUsername` + UsernameNotFoundException → 401 "User not found"; stateless+stateful hybrid), i (4 account status checks → distinct 401 messages; continuous enforcement; "Non" naming trap), j (subject vs userDetails.getUsername() mismatch → 401 "Invalid principal"; CVE-2020-9484 adjacent), **k (HAPPY PATH: `UsernamePasswordAuthenticationToken.authenticated()` 3-arg factory + `setDetails(WebAuthenticationDetailsSource.buildDetails(request))` + `SecurityContextHolder.getContext().setAuthentication()` → downstream AuthorizationFilter / @PreAuthorize / @AuthenticationPrincipal read thread-local; SecurityContextPersistenceFilter auto-clears at request end; credentials=null post-auth)**. JWT authentication fully functional end-to-end. ✅ 2026-12-02 (revision note: `revision/MT16_jwt_filter_branches.md`)
-- [ ] **MT17** — Wire `CustomAuthenticationEntryPoint` (401) + `CustomAccessDeniedHandler` (403)
-- [ ] **MT18** — `GET /me` with `@AuthenticationPrincipal`; admin-only endpoint with `@PreAuthorize`
+- [x] **MT17** — `CustomAuthenticationEntryPoint` (`commence()` → 401 "Authentication Required" via SecurityErrorResponseWriter) + `CustomAccessDeniedHandler` (`handle()` → 403 "Access Denied") both `@Component` + `@RequiredArgsConstructor`. Wired via `.exceptionHandling(e -> e.authenticationEntryPoint(...).accessDeniedHandler(...))` in SecurityConfig filterChain DSL. 4-layer error consistency achieved — GlobalExceptionHandler + MT16 filter + EntryPoint + AccessDeniedHandler all produce same ErrorResponse JSON shape. Bug caught: fields injected but DSL block omitted on first pass (silent misconfiguration — Spring compile/startup OK, runtime default 403 empty body). ✅ 2026-12-03 (revision note: `revision/MT17_security_exception_handlers.md`)
+- [x] **MT18** — `GET /api/v1/auth/me` with `@AuthenticationPrincipal CustomUserDetails`; `PATCH /api/v1/users/{id}/approve` with `@PreAuthorize("hasRole('ADMIN')")`; `@EnableMethodSecurity` on SecurityConfig (critical silent-hole trap); admin bootstrap via manual DB UPDATE. Order flipped from original plan — MT18 before MT17 to surface default-handler ugliness (403 empty body) as motivation for MT17. Tech debt: `/auth/**` permitAll includes `/me`, needs split to `/auth/login` only; method name copy-paste leftover in AuthController; Flyway seed migration for admin deferred to Phase 5. ✅ 2026-12-03 (revision note: `revision/MT18_me_and_admin_approve.md`)
 
 ### Phase 4 — Testing discipline — ⏸ DEFERRED (2026-12-02)
 > User decision: skip isolated tests for now. Testing will be done at **ecosystem level** after microservice integration (Phase 7/8). Portfolio argument: end-to-end tests across services > isolated unit tests.
@@ -59,6 +59,17 @@ type: project
 - [ ] **MT29** — Rate limiting on `/login` and `/register`
 - [ ] **MT30** — Publish `UserRegistered` event via outbox pattern
 - [ ] **MT31** — RS256 + JWKS (private/public key loading, signing with RS256, JWKS controller, kid header) — **this unblocks catalog Phase 3**
+
+### Phase 7 — Microservice integration (post-identity-v2 completion) — planned 2026-12-02
+- [ ] Resume `product-service` (currently at ~MT10 state) — add `SecurityConfig` + JWT validation filter (reuses identity's JWT secret via shared config; validation-only, no issuance)
+- [ ] Protect product endpoints via JWT; verify user context propagates
+- [ ] Decide service discovery pattern: direct URLs (simplest) vs Eureka vs API Gateway — deferred to phase start
+- [ ] (Optional) order-service, cart-service — new builds
+
+### Phase 8 — Cross-service testing — planned 2026-12-02
+- [ ] Unit + integration tests across identity + product (+ others)
+- [ ] Testcontainers for end-to-end scenarios
+- [ ] This replaces original Phase 4 (deferred)
 
 ---
 

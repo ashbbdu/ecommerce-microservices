@@ -1,15 +1,15 @@
 package com.commerce.identity.user;
 
+import com.commerce.identity.security.CustomUserDetails;
 import com.commerce.identity.user.dto.request.CreateUserRequest;
 import com.commerce.identity.user.dto.response.UserResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import java.net.URI;
@@ -31,4 +31,18 @@ public class UserController {
         return ResponseEntity.created(location).body(response);
 //        return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
+
+    @GetMapping("/me")
+    public ResponseEntity<UserResponse> login (@AuthenticationPrincipal CustomUserDetails principal) {
+        UserResponse response = userService.me(principal);
+        return ResponseEntity.ok(response);
+    }
+
+    @PatchMapping("/{id}/approve")
+    @PreAuthorize("hasRole('ADMIN')")
+    public UserResponse approveUser(@PathVariable Long id) {
+        return userService.approve(id);
+    }
+
+
 }
