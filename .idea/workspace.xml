@@ -5,21 +5,23 @@
   </component>
   <component name="ChangeListManager">
     <list default="true" id="16798b4b-43a6-495c-8380-b1ea3b742edd" name="Changes" comment="">
-      <change afterPath="$PROJECT_DIR$/identity-service-v2/src/main/java/com/commerce/identity/security/CustomAccessDeniedHandler.java" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/identity-service-v2/src/main/java/com/commerce/identity/security/CustomAuthenticationEntryPoint.java" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/identity-service-v2/src/main/java/com/commerce/identity/common/filter/CorrelationIdFilter.java" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/identity-service-v2/src/main/java/com/commerce/identity/common/metrics/AuthMetrics.java" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/identity-service-v2/src/main/java/com/commerce/identity/config/OpenApiConfig.java" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/identity-service-v2/src/main/resources/logback-spring.xml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/identity-service-v2/docs/claude/CODEBASE_GUIDE.md" beforeDir="false" afterPath="$PROJECT_DIR$/identity-service-v2/docs/claude/CODEBASE_GUIDE.md" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/identity-service-v2/docs/claude/MASTER_PLAN.md" beforeDir="false" afterPath="$PROJECT_DIR$/identity-service-v2/docs/claude/MASTER_PLAN.md" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/identity-service-v2/docs/claude/revision/INDEX.md" beforeDir="false" afterPath="$PROJECT_DIR$/identity-service-v2/docs/claude/revision/INDEX.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/identity-service-v2/pom.xml" beforeDir="false" afterPath="$PROJECT_DIR$/identity-service-v2/pom.xml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/identity-service-v2/src/main/java/com/commerce/identity/common/advice/GlobalExceptionHandler.java" beforeDir="false" afterPath="$PROJECT_DIR$/identity-service-v2/src/main/java/com/commerce/identity/common/advice/GlobalExceptionHandler.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/identity-service-v2/src/main/java/com/commerce/identity/common/dto/response/ErrorResponse.java" beforeDir="false" afterPath="$PROJECT_DIR$/identity-service-v2/src/main/java/com/commerce/identity/common/dto/response/ErrorResponse.java" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/identity-service-v2/src/main/java/com/commerce/identity/security/AuthController.java" beforeDir="false" afterPath="$PROJECT_DIR$/identity-service-v2/src/main/java/com/commerce/identity/security/AuthController.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/identity-service-v2/src/main/java/com/commerce/identity/security/AuthService.java" beforeDir="false" afterPath="$PROJECT_DIR$/identity-service-v2/src/main/java/com/commerce/identity/security/AuthService.java" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/identity-service-v2/src/main/java/com/commerce/identity/security/AuthServiceImpl.java" beforeDir="false" afterPath="$PROJECT_DIR$/identity-service-v2/src/main/java/com/commerce/identity/security/AuthServiceImpl.java" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/identity-service-v2/src/main/java/com/commerce/identity/security/SecurityConfig.java" beforeDir="false" afterPath="$PROJECT_DIR$/identity-service-v2/src/main/java/com/commerce/identity/security/SecurityConfig.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/identity-service-v2/src/main/java/com/commerce/identity/security/jwt/JwtAuthenticationFilter.java" beforeDir="false" afterPath="$PROJECT_DIR$/identity-service-v2/src/main/java/com/commerce/identity/security/jwt/JwtAuthenticationFilter.java" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/identity-service-v2/src/main/java/com/commerce/identity/user/UserController.java" beforeDir="false" afterPath="$PROJECT_DIR$/identity-service-v2/src/main/java/com/commerce/identity/user/UserController.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/identity-service-v2/src/main/java/com/commerce/identity/user/UserService.java" beforeDir="false" afterPath="$PROJECT_DIR$/identity-service-v2/src/main/java/com/commerce/identity/user/UserService.java" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/identity-service-v2/src/main/java/com/commerce/identity/user/UserServiceImpl.java" beforeDir="false" afterPath="$PROJECT_DIR$/identity-service-v2/src/main/java/com/commerce/identity/user/UserServiceImpl.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/identity-service-v2/src/main/resources/application.properties" beforeDir="false" afterPath="$PROJECT_DIR$/identity-service-v2/src/main/resources/application.properties" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />

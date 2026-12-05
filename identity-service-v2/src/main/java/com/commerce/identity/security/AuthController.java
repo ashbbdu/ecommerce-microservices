@@ -3,6 +3,7 @@ package com.commerce.identity.security;
 import com.commerce.identity.security.dto.request.LoginRequest;
 import com.commerce.identity.security.dto.response.LoginResponse;
 import com.commerce.identity.user.dto.response.UserResponse;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -13,6 +14,7 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/v1/auth")
 @RequiredArgsConstructor
+@Tag(name = "Authentication", description = "Login endpoint — issues JWT")
 public class AuthController {
     private final AuthService authService;
     @PostMapping("/login")

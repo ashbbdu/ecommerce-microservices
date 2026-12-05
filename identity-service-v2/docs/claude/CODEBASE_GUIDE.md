@@ -60,7 +60,12 @@
    - [`SecurityErrorResponseWriter.java`](#securityerrorresponsewriterjava) **(MT15)**
    - [`CustomAuthenticationEntryPoint.java`](#customauthenticationentrypointjava) **(MT17)**
    - [`CustomAccessDeniedHandler.java`](#customaccessdeniedhandlerjava) **(MT17)**
-9. [Resources](#resources)
+10. [Phase 5 Operability files](#phase-5--operability-files)
+    - [`common/filter/CorrelationIdFilter.java`](#commonfiltercorrelationidfilterjava) **(MT23)**
+    - [`resources/logback-spring.xml`](#resourceslogback-springxml) **(MT23)**
+    - [`common/metrics/AuthMetrics.java`](#commonmetricsauthmetricsjava) **(MT24)**
+    - [`config/OpenApiConfig.java`](#configopenapiconfigjava) **(MT25)**
+11. [Resources](#resources)
    - [`application.properties`](#applicationproperties)
    - [`application-dev.properties`](#application-devproperties)
    - [`application-prod.properties`](#application-prodproperties)
@@ -106,13 +111,18 @@ identity-service-v2/
     │   │   │   │   └── ResourceAlreadyExistsException.java
     │   │   │   ├── dto/
     │   │   │   │   └── response/
-    │   │   │   │       ├── ErrorResponse.java
+    │   │   │   │       ├── ErrorResponse.java                [+ correlationId field MT23]
     │   │   │   │       └── PageResponse.java
+    │   │   │   ├── filter/
+    │   │   │   │   └── CorrelationIdFilter.java              [MT23]
+    │   │   │   ├── metrics/
+    │   │   │   │   └── AuthMetrics.java                      [MT24]
     │   │   │   └── advice/
-    │   │   │       └── GlobalExceptionHandler.java
+    │   │   │       └── GlobalExceptionHandler.java           [+ AccessDenied handler MT17; + AuthException handler MT25]
     │   │   ├── config/
     │   │   │   ├── PasswordEncoderConfig.java
-    │   │   │   └── JwtProperties.java                      [MT14]
+    │   │   │   ├── JwtProperties.java                      [MT14]
+    │   │   │   └── OpenApiConfig.java                      [MT25]
     │   │   ├── user/
     │   │   │   ├── Role.java
     │   │   │   ├── UserEntity.java
@@ -141,9 +151,10 @@ identity-service-v2/
     │   │           ├── JwtService.java                     [MT14]
     │   │           └── JwtAuthenticationFilter.java        [MT15 skeleton + MT16a-k COMPLETE ✅]
     │   └── resources/
-    │       ├── application.properties
+    │       ├── application.properties                       [+ actuator + springdoc MT24/25]
     │       ├── application-dev.properties
     │       ├── application-prod.properties
+    │       ├── logback-spring.xml                           [MT23]
     │       └── db/migration/
     │           └── V1__create_users_table.sql
     └── test/
@@ -511,8 +522,10 @@ public record PageResponse<T>(
 ### `GlobalExceptionHandler.java`
 
 **Path:** `src/main/java/com/commerce/identity/common/advice/GlobalExceptionHandler.java`
-**Created in:** MT5 | (MT17 future: adds security exception handlers)
-**Purpose:** Centralized exception → HTTP response conversion. Prevents 200+ try-catch blocks across controllers. 6 handlers cover 404/409/400 (×3 variants)/500.
+**Created in:** MT5 | **Updated in:** MT17 (added `handleAccessDenied` for `AccessDeniedException`)
+**Purpose:** Centralized exception → HTTP response conversion. Prevents 200+ try-catch blocks across controllers. 7 handlers now: ResourceNotFound (404) + ResourceAlreadyExists (409) + MethodArgumentNotValid (400) + ConstraintViolation (400) + MethodArgumentTypeMismatch (400) + **AccessDeniedException (403 — MT17)** + Exception catch-all (500).
+
+**Why MT17 added AccessDeniedException handler here (not just rely on CustomAccessDeniedHandler):** Spring Security 6 dual-authz architecture. `@PreAuthorize` denial throws `AuthorizationDeniedException` via AOP proxy AFTER filter chain — bubbles past `ExceptionTranslationFilter` → `CustomAccessDeniedHandler` NEVER fires for method-level denials. Must be caught in `@RestControllerAdvice` instead (lives in DispatcherServlet's error-resolution chain). `AuthorizationDeniedException extends AccessDeniedException` → parent-class catch works for both method-level and URL-level denials. **CRITICAL IMPORT:** use `org.springframework.security.access.AccessDeniedException`, NOT `java.nio.file.AccessDeniedException` (filesystem errors — IDE auto-import trap).
 
 **Link:** [MT5 common layer](revision/MT5_common_layer.md)
 
@@ -2090,6 +2103,8 @@ public class CustomAccessDeniedHandler implements AccessDeniedHandler {
 - Generic "Access Denied" message — no role name leak
 - Same SecurityErrorResponseWriter reuse → 4-layer JSON shape consistency
 
+**⚠️ Important — this handler ONLY fires for URL-level `.hasRole()` denials from `AuthorizationFilter`. `@PreAuthorize` denials bypass this entirely (AOP-thrown AuthorizationDeniedException bubbles past filter chain → caught by `GlobalExceptionHandler.handleAccessDenied` instead). Currently dormant because SecurityConfig has no URL-level `.hasRole()` rules — kept for Phase 7 integration + defense-in-depth.
+
 **The 401 vs 403 distinction (interview staple):**
 - **401 Unauthorized** = "I don't know who you are" → `CustomAuthenticationEntryPoint`
 - **403 Forbidden** = "I know you, but you can't do this" → `CustomAccessDeniedHandler`
@@ -2101,6 +2116,185 @@ public class CustomAccessDeniedHandler implements AccessDeniedHandler {
         .authenticationEntryPoint(authenticationEntryPoint)
         .accessDeniedHandler(accessDeniedHandler))
 ```
+
+---
+
+## Phase 5 — Operability files
+
+### `common/filter/CorrelationIdFilter.java`
+
+**Path:** `src/main/java/com/commerce/identity/common/filter/CorrelationIdFilter.java`
+**Created in:** MT23
+**Purpose:** Cross-request tracing. Reads `X-Correlation-Id` HTTP header or generates a UUID if absent, puts in SLF4J MDC (thread-local) so Logback auto-renders in every log line via `%X{correlationId:-}` pattern. Echoes the ID in response header for client/upstream reference. `try/finally` cleanup prevents Tomcat thread-pool MDC pollution (stale IDs leaking into next request on same thread). Uses `@Component + @Order(HIGHEST_PRECEDENCE)` so it runs before all other filters — JWT filter's logs include correlation ID.
+
+**Link:** [MT23 revision note](revision/MT23_correlation_id_mdc_logback.md)
+
+```java
+@Component
+@Order(Ordered.HIGHEST_PRECEDENCE)
+public class CorrelationIdFilter extends OncePerRequestFilter {
+    // Reads X-Correlation-Id header or generates UUID
+    // MDC.put("correlationId", id) + response.setHeader(...)
+    // try { chain } finally { MDC.remove("correlationId") }
+}
+```
+
+**Key design:**
+- `@Component` SAFE here (unlike JwtAuthenticationFilter) — not added in SecurityConfig, so single registration via servlet auto-registration
+- `isBlank()` not `isEmpty()` — catches whitespace-only header values
+- `MDC.remove(key)` not `MDC.clear()` — respects other filters' MDC entries
+- Response header echo enables frontend monitoring (Sentry, Datadog RUM) to auto-capture
+
+---
+
+### `resources/logback-spring.xml`
+
+**Path:** `src/main/resources/logback-spring.xml`
+**Created in:** MT23
+**Purpose:** Logback configuration with two profiles — dev (human-readable text + `%X{correlationId:-}` MDC render) and prod (JSON structured via `logstash-logback-encoder` for log aggregator consumption). File name MUST have `-spring.xml` suffix so Spring Boot loads it AFTER context initialization (enables `${spring.application.name}` placeholder resolution).
+
+**Key sections:**
+- `<springProperty>` bridges Spring config → Logback variable
+- CONSOLE appender: human-readable `%d %-5level [%thread] [%X{correlationId:-}] %logger{36} - %msg%n` pattern
+- JSON_CONSOLE appender: `LogstashEncoder` with `<customFields>{"service":"${appName}"}</customFields>` + MDC inclusion
+- `<springProfile name="dev,default">` → CONSOLE (text) + `com.commerce` at DEBUG
+- `<springProfile name="prod">` → JSON_CONSOLE + `com.commerce` at INFO
+
+**pom.xml dep added:** `net.logstash.logback:logstash-logback-encoder:8.0`
+
+---
+
+### `common/dto/response/ErrorResponse.java` (MT23 modification)
+
+**Updated in:** MT23 (added `correlationId` field)
+
+Field order: `(timestamp, status, error, message, path, fieldErrors, correlationId)`. Both `of(...)` static factories now read current thread's `MDC.get("correlationId")` and include in the record. Makes correlation ID visible in error responses for user support tickets (user can copy the ID when reporting issues).
+
+---
+
+### `common/metrics/AuthMetrics.java`
+
+**Path:** `src/main/java/com/commerce/identity/common/metrics/AuthMetrics.java`
+**Created in:** MT24
+**Purpose:** Business metrics bean exposing 3 Counters — `auth.login.success`, `auth.login.failure`, `auth.user.registered`. Pre-registered in constructor for O(1) atomic increment on hot path (no per-request lookup overhead). Injected into `AuthServiceImpl` (success + failure paths in `login()`) and `UserServiceImpl` (after successful `save()` in `register()`).
+
+**Link:** [MT24 revision note](revision/MT24_micrometer_prometheus.md)
+
+```java
+@Component
+public class AuthMetrics {
+    private final Counter loginSuccessCounter;
+    private final Counter loginFailureCounter;
+    private final Counter userRegisteredCounter;
+
+    public AuthMetrics(MeterRegistry meterRegistry) {
+        this.loginSuccessCounter = Counter.builder("auth.login.success")
+                .description("Successful login attempts").register(meterRegistry);
+        // ... similar for failure + registered
+    }
+
+    public void incrementLoginSuccess() { loginSuccessCounter.increment(); }
+    // ... failure + registered methods
+}
+```
+
+**Key design:**
+- `private final` fields — reference immutable, Counter's internal AtomicLong mutates safely (final locks reference, not internal state)
+- Pre-registration in constructor avoids per-request lookup overhead
+- Dot-notation metric names (`auth.login.success`) translated to Prometheus `auth_login_success_total`
+- Global `application` tag added via `management.metrics.tags.application` property in application.properties
+- High-cardinality tags (user emails, request IDs) deliberately AVOIDED — Prometheus memory explosion risk
+
+**pom.xml deps added:**
+- `spring-boot-starter-actuator`
+- `io.micrometer:micrometer-registry-prometheus` (runtime scope)
+
+**application.properties added:**
+```properties
+management.endpoints.web.exposure.include=health,info,prometheus,metrics,loggers,env
+management.endpoint.health.show-details=always
+management.metrics.tags.application=${spring.application.name}
+management.metrics.distribution.percentiles-histogram.http.server.requests=true
+management.metrics.distribution.percentiles.http.server.requests=0.5,0.95,0.99
+```
+
+---
+
+### `config/OpenApiConfig.java`
+
+**Path:** `src/main/java/com/commerce/identity/config/OpenApiConfig.java`
+**Created in:** MT25
+**Purpose:** Declares OpenAPI 3.0 spec metadata for springdoc-openapi auto-generated docs. Defines `Info` (title, version, contact, license) + Bearer `SecurityScheme` (HTTP/bearer/JWT) + global `SecurityRequirement` so Swagger UI renders "Authorize" button and lock icons on secured endpoints.
+
+**Link:** [MT25 revision note](revision/MT25_openapi_swagger.md)
+
+```java
+@Configuration
+public class OpenApiConfig {
+    private static final String SECURITY_SCHEME_NAME = "bearerAuth";
+
+    @Bean
+    public OpenAPI identityOpenAPI() {
+        return new OpenAPI()
+                .info(apiInfo())
+                .addSecurityItem(new SecurityRequirement().addList(SECURITY_SCHEME_NAME))
+                .components(new Components()
+                        .addSecuritySchemes(SECURITY_SCHEME_NAME,
+                                new SecurityScheme()
+                                        .type(SecurityScheme.Type.HTTP)
+                                        .scheme("bearer")
+                                        .bearerFormat("JWT")
+                                        .description("JWT Bearer token obtained from /api/v1/auth/login")));
+    }
+    // apiInfo() private method with Info, Contact, License
+}
+```
+
+**Key design:**
+- Named constant `SECURITY_SCHEME_NAME` prevents typos when referencing from `@SecurityRequirement` annotations
+- Global security requirement = default lock on all endpoints; override per-endpoint with `@SecurityRequirement(name="")` for public endpoints (/login, /register)
+- `SecurityScheme.Type.HTTP` + `scheme("bearer")` + `bearerFormat("JWT")` tells Swagger UI the auth mechanism
+
+**pom.xml dep added:**
+`org.springdoc:springdoc-openapi-starter-webmvc-ui:2.6.0`
+(2.6.0 selected because it targets Spring Boot 3.3.0 — matches our pinned 3.3.5; latest 2.10.x targets Boot 3.5, incompatible)
+
+**SecurityConfig permitAll added:** `/swagger-ui/**`, `/swagger-ui.html`, `/v3/api-docs/**`
+
+**Swagger UI:** `http://localhost:8081/swagger-ui.html`
+**Machine-readable spec:** `http://localhost:8081/v3/api-docs`
+
+---
+
+### Modifications log for existing files (MT18-25)
+
+#### `AuthController.java`
+- **MT18:** added `/me` endpoint — later moved to UserController in MT25
+- **MT25:** added `@Tag(name="Authentication")` on class
+
+#### `UserController.java`
+- **MT18:** added `PATCH /{id}/approve` with `@PreAuthorize("hasRole('ADMIN')")`
+- **MT25:** added `@Tag(name="Users")` on class; added `@Operation(summary=...)` on `/me` + `/approve`; `/me` moved HERE from AuthController (REST resource semantics — `/api/v1/users/me`)
+
+#### `UserService.java` + `UserServiceImpl.java`
+- **MT18:** added `approve(Long id)` method
+- **MT25:** added `me(CustomUserDetails principal)` method (supporting `/me` endpoint move)
+
+#### `AuthServiceImpl.java`
+- **MT24:** injected `AuthMetrics`, added `incrementLoginSuccess()` in try block, `incrementLoginFailure()` in catch block before re-throw
+
+#### `UserServiceImpl.java`
+- **MT24:** injected `AuthMetrics`, added `incrementUserRegistered()` after successful `save()` in `register()`
+
+#### `GlobalExceptionHandler.java`
+- **MT17:** added `@ExceptionHandler(AccessDeniedException.class)` — handles `@PreAuthorize` denials (AOP bubbles past filter chain, bypasses CustomAccessDeniedHandler). CRITICAL: import `org.springframework.security.access.AccessDeniedException`, NOT `java.nio.file.AccessDeniedException` (famous class-name collision)
+- **MT25:** added `@ExceptionHandler(AuthenticationException.class)` — handles login wrong-password (BadCredentialsException → 401 "Invalid credentials"). Catches parent class so DisabledException, LockedException, etc. all covered. Generic message prevents email enumeration
+
+#### `SecurityConfig.java`
+- **MT17:** added `.exceptionHandling(e -> e.authenticationEntryPoint(...).accessDeniedHandler(...))` DSL block
+- **MT18:** added `@EnableMethodSecurity` annotation (activates `@PreAuthorize` — silent security hole if forgotten)
+- **MT24:** added `/actuator/**` to permitAll (dev; prod needs Spring Security restriction)
+- **MT25:** added `/swagger-ui/**`, `/swagger-ui.html`, `/v3/api-docs/**` to permitAll
 
 ---
 

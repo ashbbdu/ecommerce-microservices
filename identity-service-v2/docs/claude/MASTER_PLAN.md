@@ -37,7 +37,7 @@ type: project
 - [x] **MT14** — `config/JwtProperties` record (`@ConfigurationProperties(prefix="jwt")` + `@Validated` + `@Size(min=32)`, `Duration expiration`, `issuer`) + `security/jwt/JwtService` (`@PostConstruct initKeys` building SecretKey via `Keys.hmacShaKeyFor`; `issueToken(UserDetails)` with sub/iss/iat/exp/role claims; `extractSubject/Expiration/Role` repetitive extractors; `isTokenValid` subject-match). pom.xml: jjwt-api + jjwt-impl (runtime) + jjwt-jackson (runtime) + configuration-processor. Main class: `@EnableConfigurationProperties(JwtProperties.class)`. AuthServiceImpl: placeholder `"eyz..."` → `jwtService.issueToken(user)`. Minimal JWT (sub/iss/iat/exp/role); firstName/lastName removed per industry best practice. jjwt auto-selected HS512 because key is 64 bytes (will migrate to RS256 in MT31). ✅ 2026-11-30 (revision note: `revision/MT14_jwt_service.md`)
 - [x] **MT15** — `security/jwt/JwtAuthenticationFilter` skeleton (`extends OncePerRequestFilter`, `@RequiredArgsConstructor` + 3 final deps — JwtService, UserDetailsService, SecurityErrorResponseWriter; `doFilterInternal` pass-through). NO `@Component` (avoids double registration). `security/SecurityErrorResponseWriter` (`@Component`, ObjectMapper-injected, writes ErrorResponse JSON to servlet response — MT5 shape parity with GlobalExceptionHandler). SecurityConfig: `@RequiredArgsConstructor` + 3 new injections + manual `new JwtAuthenticationFilter(...)` + `addFilterBefore(..., UsernamePasswordAuthenticationFilter.class)`. ✅ 2026-11-30 (revision note: `revision/MT15_jwt_filter_skeleton.md`)
 - [x] **MT16a-k** — 11 branches of filter COMPLETE ✅: a (null/blank header → pass-through), b (non-Bearer scheme → 401), c (empty token → 401), d (ExpiredJwtException → 401 "Token Expired"), e (JwtException + IllegalArgumentException multi-catch → 401 "Invalid Token", ~12 jjwt types), f (null/blank subject → 401), g (null-exp policy → 401, OWASP A01), h (`loadUserByUsername` + UsernameNotFoundException → 401 "User not found"; stateless+stateful hybrid), i (4 account status checks → distinct 401 messages; continuous enforcement; "Non" naming trap), j (subject vs userDetails.getUsername() mismatch → 401 "Invalid principal"; CVE-2020-9484 adjacent), **k (HAPPY PATH: `UsernamePasswordAuthenticationToken.authenticated()` 3-arg factory + `setDetails(WebAuthenticationDetailsSource.buildDetails(request))` + `SecurityContextHolder.getContext().setAuthentication()` → downstream AuthorizationFilter / @PreAuthorize / @AuthenticationPrincipal read thread-local; SecurityContextPersistenceFilter auto-clears at request end; credentials=null post-auth)**. JWT authentication fully functional end-to-end. ✅ 2026-12-02 (revision note: `revision/MT16_jwt_filter_branches.md`)
-- [x] **MT17** — `CustomAuthenticationEntryPoint` (`commence()` → 401 "Authentication Required" via SecurityErrorResponseWriter) + `CustomAccessDeniedHandler` (`handle()` → 403 "Access Denied") both `@Component` + `@RequiredArgsConstructor`. Wired via `.exceptionHandling(e -> e.authenticationEntryPoint(...).accessDeniedHandler(...))` in SecurityConfig filterChain DSL. 4-layer error consistency achieved — GlobalExceptionHandler + MT16 filter + EntryPoint + AccessDeniedHandler all produce same ErrorResponse JSON shape. Bug caught: fields injected but DSL block omitted on first pass (silent misconfiguration — Spring compile/startup OK, runtime default 403 empty body). ✅ 2026-12-03 (revision note: `revision/MT17_security_exception_handlers.md`)
+- [x] **MT17** — `CustomAuthenticationEntryPoint` (`commence()` → 401 "Authentication Required") + `CustomAccessDeniedHandler` (`handle()` → 403 "Access Denied") both `@Component`, wired via `.exceptionHandling(...)` in SecurityConfig. **Additional: `GlobalExceptionHandler.handleAccessDenied(AccessDeniedException)` added** — required because Spring Security 6 has dual-authz: URL `.hasRole()` denials go through filter-chain `AccessDeniedHandler`, but `@PreAuthorize` denials throw `AuthorizationDeniedException` via AOP post-filter-chain → bubble past DispatcherServlet → must be caught in `@RestControllerAdvice`. 5-layer error consistency achieved. Bugs caught: (1) `.exceptionHandling(...)` DSL block omitted on first pass; (2) `@PreAuthorize` denial bypasses CustomAccessDeniedHandler (dual-authz architecture); (3) `java.nio.file.AccessDeniedException` wrong-import trap. ✅ 2026-12-03 (revision note: `revision/MT17_security_exception_handlers.md`)
 - [x] **MT18** — `GET /api/v1/auth/me` with `@AuthenticationPrincipal CustomUserDetails`; `PATCH /api/v1/users/{id}/approve` with `@PreAuthorize("hasRole('ADMIN')")`; `@EnableMethodSecurity` on SecurityConfig (critical silent-hole trap); admin bootstrap via manual DB UPDATE. Order flipped from original plan — MT18 before MT17 to surface default-handler ugliness (403 empty body) as motivation for MT17. Tech debt: `/auth/**` permitAll includes `/me`, needs split to `/auth/login` only; method name copy-paste leftover in AuthController; Flyway seed migration for admin deferred to Phase 5. ✅ 2026-12-03 (revision note: `revision/MT18_me_and_admin_approve.md`)
 
 ### Phase 4 — Testing discipline — ⏸ DEFERRED (2026-12-02)
@@ -48,9 +48,10 @@ type: project
 - [ ] ~~**MT22**~~ — End-to-end integration test with Testcontainers — deferred
 
 ### Phase 5 — Operability
-- [ ] **MT23** — `CorrelationIdFilter` + MDC + JSON logback
-- [ ] **MT24** — Micrometer counters + `/actuator/prometheus`
-- [ ] **MT25** — springdoc-openapi; `OpenApiConfig`; annotate controllers
+- [x] **MT23** — `CorrelationIdFilter` (@Component + @Order HIGHEST_PRECEDENCE, reads/generates `X-Correlation-Id`, puts in MDC, echoes in response header, `try/finally` cleanup) + `logback-spring.xml` (dev text pattern + prod JSON via logstash-logback-encoder, Spring profile-aware) + `ErrorResponse` record updated with `correlationId` field read from MDC. Bug caught: wrong MDC key in remove call. ✅ 2026-12-05 (revision note: `revision/MT23_correlation_id_mdc_logback.md`)
+- [x] **MT24** — Micrometer + Prometheus (BASIC). 2 deps (`spring-boot-starter-actuator` + `micrometer-registry-prometheus` runtime). `AuthMetrics` bean with 3 pre-registered Counters (login success/failure, user registered). Auto-generated `http.server.requests` Timer with quantile histograms (p50/p95/p99). Properties for exposure + application tag. SecurityConfig `/actuator/**` permitAll (dev). Bugs caught: exposure property missing (500 NoResourceFoundException), success counter never wired, Spring Security blocking actuator. ✅ 2026-12-05 (revision note: `revision/MT24_micrometer_prometheus.md`)
+  - **🔁 MT24-REVISIT (after MT31):** Enrich metrics with tag-based dimensions (`reason` tag on login failure for attack pattern detection, `role` tag on success), add `@Timed` on specific critical service methods, restrict actuator endpoints with Spring Security (prod hardening — not permitAll), add Grafana dashboard JSON exports + alert rules config (`rate(auth_login_failure_total[5m]) > 100` for brute-force detection), integrate with Phase 9 MT34 Prometheus+Grafana docker-compose stack, add metrics for refresh tokens (MT28), rate limit hits (MT29), outbox publish rate (MT30), JWKS rotation events (MT31).
+- [x] **MT25** — `springdoc-openapi-starter-webmvc-ui:2.6.0` (verified Spring Boot 3.3.x compat), `OpenApiConfig` bean (Info metadata + Bearer SecurityScheme + global SecurityRequirement), controllers annotated with `@Tag` + `@Operation(summary)` + `@SecurityRequirement(name="")` on public endpoints. SecurityConfig permits swagger URLs. Interactive Swagger UI at `/swagger-ui.html` + machine-readable `/v3/api-docs`. Also added `AuthenticationException` handler to GlobalExceptionHandler (login wrong-password 500→401 fix). `/me` endpoint refactored from AuthController to UserController (MT18 tech debt resolved). Pending polish: `@Operation(summary)` on `/login`, `@SecurityRequirement(name="")` on login+register. ✅ 2026-12-06 (revision note: `revision/MT25_openapi_swagger.md`)
 - [ ] **MT26** — Spring profiles: `application-prod.properties` with env-var secrets
 - [ ] **MT27** — Multi-stage Dockerfile + docker-compose with MySQL
 
@@ -60,16 +61,87 @@ type: project
 - [ ] **MT30** — Publish `UserRegistered` event via outbox pattern
 - [ ] **MT31** — RS256 + JWKS (private/public key loading, signing with RS256, JWKS controller, kid header) — **this unblocks catalog Phase 3**
 
-### Phase 7 — Microservice integration (post-identity-v2 completion) — planned 2026-12-02
-- [ ] Resume `product-service` (currently at ~MT10 state) — add `SecurityConfig` + JWT validation filter (reuses identity's JWT secret via shared config; validation-only, no issuance)
-- [ ] Protect product endpoints via JWT; verify user context propagates
-- [ ] Decide service discovery pattern: direct URLs (simplest) vs Eureka vs API Gateway — deferred to phase start
-- [ ] (Optional) order-service, cart-service — new builds
+### Phase 7 — Microservice integration — **Shape 2.5 LOCKED 2026-12-04**
+> Scope: identity (producer) + product-service (consumer) + order-service (orchestrator) + **notification-service (Kafka consumer)**. NO cart. Rationale: depth over breadth for SDE2; Kafka hands-on added after user confirmed May 2027 interview start (extra buffer available).
+> **Phase 7 estimated effort:** ~83h (product ~20h + order ~25h + Kafka docker setup ~2h + outbox relay upgrade ~6h + notification-service ~30h)
 
-### Phase 8 — Cross-service testing — planned 2026-12-02
-- [ ] Unit + integration tests across identity + product (+ others)
-- [ ] Testcontainers for end-to-end scenarios
-- [ ] This replaces original Phase 4 (deferred)
+**Product-service work (~20h):**
+- [ ] Add `SecurityConfig` + `JwtAuthenticationFilter` (reuse identity's pattern, validation-only — no issuance)
+- [ ] Add dependency on JWT secret via shared config (initially HMAC, will migrate to JWKS after identity's MT31)
+- [ ] Finish remaining product CRUD endpoints if MT10 was incomplete
+- [ ] Add role-based protection via `@PreAuthorize` (admin for create/update/delete, user for read)
+- [ ] Add CorrelationIdFilter (reuse pattern from identity MT23)
+- [ ] Integration testing with identity-service
+
+**Order-service work (~25h — NEW BUILD, demonstrates cross-service):**
+- [ ] Scaffolding + pom + Flyway + BaseEntity
+- [ ] `OrderEntity` (one-to-many `OrderItemEntity`) + `OrderStatus` enum state machine (PENDING→CONFIRMED→SHIPPED→DELIVERED/CANCELLED)
+- [ ] `BigDecimal` for currency handling
+- [ ] Repository + Service + Mapper
+- [ ] `POST /orders` — validates stock via HTTP call to product-service (RestClient / WebClient), reserves inventory, creates order record
+- [ ] `GET /orders/my` (user's orders only) + `GET /orders/{id}` (owner or admin)
+- [ ] `GET /orders` admin-only
+- [ ] JWT validation integration (reuse pattern)
+- [ ] Publish `OrderPlaced` event via outbox pattern (reusing identity's MT30 pattern)
+- [ ] Service URL config via env var (`${PRODUCT_SERVICE_URL}`)
+- [ ] Propagate Authorization + correlation ID on outbound HTTP calls
+
+### Phase 8 — Cross-service testing — **MODERATE SCOPE LOCKED 2026-12-04**
+> Scope: targeted critical-path tests, not comprehensive coverage obsession. ~20h total.
+- [ ] Unit tests for order-service orchestration logic (mock product-service responses)
+- [ ] Integration tests for each service with `@WebMvcTest` + `MockMvc` + `jsonPath`
+- [ ] Repository tests with `@DataJpaTest` + Testcontainers MySQL
+- [ ] 2-3 critical end-to-end flows: full login → order placement → stock update, admin approval flow, rate limit triggering
+- [ ] Contract testing awareness (not implementing — discussion level)
+
+---
+
+### Phase 8.5 — chat-service (WebSocket) — **LOCKED 2026-12-04**
+> User-requested 5th service after main things complete. WebSocket + STOMP protocol depth. Natural fit before Phase 9 cloud-native work.
+> **Estimated effort:** ~25h
+
+- [ ] **chat-service scaffolding** — pom + Flyway + BaseEntity + `ChatMessageEntity` + `ChatRoomEntity`
+- [ ] **Spring WebSocket config** — `@EnableWebSocketMessageBroker`, STOMP endpoint registration, SockJS fallback for older browsers
+- [ ] **JWT authentication at handshake** — custom `HandshakeInterceptor` + `ChannelInterceptor` to validate Bearer token during WebSocket connection; set authenticated Principal
+- [ ] **Chat room pattern** — users subscribe to `/topic/room/{roomId}`; messages broadcast via `SimpMessagingTemplate`
+- [ ] **Chat history persistence** — save every message to DB for replay
+- [ ] **REST endpoints** — `GET /rooms/{id}/history`, `POST /rooms` (create), `POST /rooms/{id}/members`
+- [ ] **Presence via Kafka** — publish `user.online` / `user.offline` events; notification-service can consume
+- [ ] **Mock HTML+JS client** for manual testing (simple chat UI)
+- [ ] **Scaling discussion** — STOMP broker options (in-memory vs RabbitMQ relay vs Redis pubsub), sticky session challenges, horizontal scaling patterns — concept only, not implemented
+
+**Why WebSocket specifically:**
+- Interview asked ~15-20% of time for backend SDE2
+- Real-time use case concrete (chat is universally understood)
+- Different protocol paradigm (stateful connection vs stateless HTTP)
+- Demonstrates handling long-lived connections + async messaging
+
+### Phase 9 — Advanced cloud-native + distributed topics — **LOCKED 2026-12-04**
+> User confirmed DSA + System Design on separate track. Remaining project capacity (~106h / 7 weeks) allocated to high-interview-value advanced topics.
+> **Phase 9 estimated effort:** ~106h over ~7 weeks.
+> **Execution order chosen for dependency chain** (Config → Eureka → Gateway uses the first two; Kafka deep enhances existing notification-service; Kubernetes is last because it packages everything built so far).
+
+- [ ] **MT32** — **Spring Cloud Config Server** (~12h) — centralized config repository, encrypt secrets, refresh via `/actuator/refresh`, Git-backed config
+- [ ] **MT33** — **Spring Cloud Eureka** (~10h) — service registry + discovery client; replaces hardcoded URLs in order→product calls; self-registration via config server
+- [ ] **MT34** — **Spring Cloud Gateway** (~18h) — single entry point for all services; route definitions; filter chain (correlation ID injection, JWT verification at gateway, rate limiting); CORS; load balancing via Eureka integration
+- [ ] **MT35** — **Kafka deep** (~15h) — Streams API basics for notification aggregation, proper partition strategy, consumer group rebalancing, exactly-once semantics, manual offset commit, DLQ with sophisticated retry/backoff, Kafka UI (Conduktor/Kafka UI) for observability
+- [ ] **MT36** — **GraphQL** (~18h) — Spring for GraphQL on product-service alongside existing REST (not replacement); schema + resolvers + mutations; N+1 problem via DataLoader; integration with existing JWT security
+- [ ] **MT37** — **gRPC inter-service** (~12h) — convert order→product HTTP call to gRPC; proto file definition; Spring Boot gRPC server/client starters; interceptors for auth context propagation
+- [ ] **MT38** — **Kubernetes deployment** (~28h) — write k8s manifests (Deployment, Service, ConfigMap, Secret, Ingress) for all 4 services + Kafka + MySQL; deploy to local minikube or K3s; health/readiness probes; HPA basics; kubectl workflow
+
+**Phase 9 total: ~113h (tight on buffer; expect some topic to overrun — swap/skip is OK)**
+
+### Phase 9 — EXPLICITLY DEFERRED (not in current plan)
+
+> Will NOT be covered during current plan. Post-interview revisit trigger: specific interview feedback requires one of these.
+
+- **Reactive WebFlux + R2DBC** — niche paradigm, 22h for marginal interview value
+- **Elasticsearch integration** — only critical for search-heavy companies (Swiggy, Flipkart)
+- **Spring Batch** — fintech-specific (Razorpay, PhonePe)
+- **RabbitMQ deep internals** — Kafka knowledge transfers ~70%; incremental value low
+- **Multi-tenancy patterns** — niche, discussion-level only
+- **Service mesh (Istio/Linkerd)** — infrastructure concern, architecture-level enough
+- **Kafka Schema Registry (Avro)** — covered as concept during MT35, not implemented
 
 ---
 

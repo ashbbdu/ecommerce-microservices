@@ -2,6 +2,7 @@ package com.commerce.identity.user;
 
 import com.commerce.identity.common.exception.ResourceAlreadyExistsException;
 import com.commerce.identity.common.exception.ResourceNotFoundException;
+import com.commerce.identity.common.metrics.AuthMetrics;
 import com.commerce.identity.security.CustomUserDetails;
 import com.commerce.identity.user.dto.request.CreateUserRequest;
 import com.commerce.identity.user.dto.response.UserResponse;
@@ -17,6 +18,7 @@ public class UserServiceImpl implements UserService {
     private final UserRepository userRepository;
     private final UserMapper userMapper;
     private final PasswordEncoder passwordEncoder;
+    private final AuthMetrics authMetrics;
     @Override
     public UserResponse register(CreateUserRequest request) {
 //        System.out.println(request.toString() + " requ data");
@@ -28,7 +30,7 @@ public class UserServiceImpl implements UserService {
         UserEntity user = userMapper.toEntity(request , hashedPassword);
 
         UserEntity savedUser = userRepository.save(user);
-
+        authMetrics.incrementUserRegistered();
         return userMapper.toResponse(savedUser);
     }
 
