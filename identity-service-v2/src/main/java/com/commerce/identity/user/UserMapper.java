@@ -34,9 +34,10 @@ public class UserMapper {
         );
     }
 
-    public LoginResponse toLoginResponse (String accessToken , UserEntity response) {
+    public LoginResponse toLoginResponse (String accessToken , String refreshToken , UserEntity response) {
         return new LoginResponse(
                 accessToken,
+                refreshToken,
                 toResponse(response)
         );
     }

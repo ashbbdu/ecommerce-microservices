@@ -13,6 +13,7 @@ import java.time.Duration;
 public record JwtProperties (
     @NotBlank @Size(min = 32) String secret,
     @NotNull  Duration expiration,
-    @NotBlank String issuer
+    @NotBlank String issuer,
+    @NotNull Duration refreshTokenExpiration
 ) {
 }

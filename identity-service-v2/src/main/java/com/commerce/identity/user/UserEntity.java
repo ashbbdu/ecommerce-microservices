@@ -1,8 +1,11 @@
 package com.commerce.identity.user;
 
 import com.commerce.identity.common.BaseEntity;
+import com.commerce.identity.security.refresh.RefreshTokenEntity;
 import jakarta.persistence.*;
 import lombok.*;
+
+import java.util.List;
 
 @Entity
 @Table(name = "users")
@@ -32,5 +35,7 @@ public class UserEntity extends BaseEntity {
     @Column(name = "enabled", nullable = false)
     private boolean enabled;
 
+    @OneToMany(mappedBy = "user")
+    private List<RefreshTokenEntity> refreshTokens;
 
 }

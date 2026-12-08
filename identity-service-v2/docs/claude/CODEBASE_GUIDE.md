@@ -151,12 +151,16 @@ identity-service-v2/
     │   │           ├── JwtService.java                     [MT14]
     │   │           └── JwtAuthenticationFilter.java        [MT15 skeleton + MT16a-k COMPLETE ✅]
     │   └── resources/
-    │       ├── application.properties                       [+ actuator + springdoc MT24/25]
-    │       ├── application-dev.properties
-    │       ├── application-prod.properties
+    │       ├── application.properties                       [+ actuator MT24, springdoc MT25, configurable server.port/profile MT26]
+    │       ├── application-dev.properties                   [+ warning header MT26]
+    │       ├── application-prod.properties                  [REWRITTEN MT26 — env var placeholders + hardening]
     │       ├── logback-spring.xml                           [MT23]
     │       └── db/migration/
     │           └── V1__create_users_table.sql
+    (project root)
+    ├── .env                                                 [MT26 — git-ignored; local prod-mode secrets]
+    ├── .env.example                                         [MT26 — committed template for required env vars]
+    └── .gitignore                                           [+ .env patterns MT26]
     └── test/
         └── java/com/commerce/identity/
             └── IdentityServiceApplicationTests.java
@@ -1255,10 +1259,10 @@ public class CustomUserDetailsService implements UserDetailsService {
 ### `application.properties`
 
 **Path:** `src/main/resources/application.properties`
-**Created in:** MT2 | **Updated in:** MT4 (Flyway props)
-**Purpose:** Base configuration — environment-agnostic defaults. Loaded in all profiles.
+**Created in:** MT2 | **Updated in:** MT4 (Flyway props), MT24 (actuator), MT25 (springdoc), **MT26 (`server.port` + `spring.profiles.active` made configurable with defaults)**
+**Purpose:** Base configuration — environment-agnostic defaults. Loaded in all profiles. Values like `server.port` and `spring.profiles.active` use `${VAR:default}` syntax so env vars can override in containerized deployments.
 
-**Link:** [MT2 config layering](revision/MT2_config_layering.md) · [MT4 Flyway](revision/MT4_flyway_v1_migration.md)
+**Link:** [MT2 config layering](revision/MT2_config_layering.md) · [MT4 Flyway](revision/MT4_flyway_v1_migration.md) · [MT26 prod + env vars](revision/MT26_prod_profile_env_vars.md)
 
 ```properties
 # Service identity — used as log prefix [identity-service] + future distributed tracing + Eureka name
@@ -1316,23 +1320,66 @@ spring.jpa.hibernate.ddl-auto=validate
 ### `application-prod.properties`
 
 **Path:** `src/main/resources/application-prod.properties`
-**Created in:** MT2 | **Updated in:** MT3 (DataSource env vars), MT14 (jwt.secret via `${JWT_SECRET}`)
-**Purpose:** Prod-only overrides — INFO-level logs + env-var placeholders for secrets.
+**Created in:** MT2 | **Updated in:** MT3 (DataSource env vars), MT14 (jwt.secret via `${JWT_SECRET}`), **MT26 (full rewrite with hardening + documentation)**
+**Purpose:** Production profile with all secrets as env var placeholders (fail-fast on missing) + production hardening overrides (Swagger disabled, Actuator minimized, health details hidden).
+
+**Link:** [MT26 revision note](revision/MT26_prod_profile_env_vars.md)
 
 ```properties
-# Prod log level: INFO (DEBUG in prod = log volume explosion + cost)
+# ========================================================================
+# REQUIRED env vars (startup fails if missing):
+#   DB_URL, DB_USERNAME, DB_PASSWORD, JWT_SECRET
+# OPTIONAL env vars (with defaults):
+#   SERVER_PORT, JWT_EXPIRATION, JWT_ISSUER
+# ========================================================================
+
+# Logging
 logging.level.com.commerce.identity=INFO
 logging.level.org.springframework.web=INFO
+logging.level.org.hibernate=WARN   # prevents SQL query logging (PII leak defense)
 
-# DB config via env vars (secrets never hardcoded in prod file)
-# Missing env var → startup fails (fail-fast, prevents silent wrong-DB connection)
+# DataSource — secrets from env (no defaults → fail-fast)
 spring.datasource.url=${DB_URL}
 spring.datasource.username=${DB_USERNAME}
 spring.datasource.password=${DB_PASSWORD}
 spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver
 
 spring.jpa.hibernate.ddl-auto=validate
+
+# JWT — secret required, others with defaults
+jwt.secret=${JWT_SECRET}
+jwt.expiration=${JWT_EXPIRATION:1h}
+jwt.issuer=${JWT_ISSUER:identity-service-v2}
+
+# Production hardening
+springdoc.swagger-ui.enabled=false              # disable API surface enumeration
+springdoc.api-docs.enabled=false
+management.endpoints.web.exposure.include=health,prometheus    # minimum surface
+management.endpoint.health.show-details=never    # don't leak DB status to anon
 ```
+
+**Key hardening rationale:**
+- Secrets never default — missing env var crashes startup (catch at deploy, not first request)
+- Swagger off — prevents API enumeration + resource consumption
+- Actuator restricted — `/env` leaks partial secret values, `/loggers` allows runtime log manipulation
+- Health details hidden — anonymous `/health` only sees `{"status":"UP"}`, no DB/disk details
+- Hibernate WARN — prevents SQL query logging (query params may contain PII)
+
+### Local workflow files
+
+**`.env`** (git-ignored) — local prod-mode testing with `export`-prefixed vars:
+```bash
+export SPRING_PROFILES_ACTIVE=prod
+export DB_PASSWORD="actual_password"
+export JWT_SECRET="actual_secret"
+# ... etc
+```
+
+Usage: `source .env && ./mvnw spring-boot:run`
+
+**`.env.example`** (committed) — template documenting required vars with placeholder values. New developers: `cp .env.example .env` → fill real values → `source`.
+
+**`.gitignore`** — contains `.env` + `.env.*` patterns to prevent accidental commit.
 
 ---
 
