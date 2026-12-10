@@ -56,47 +56,105 @@ type: project
 - [~] **MT27** — **DEFERRED 2026-12-07** to Phase 7 tail. Rationale: single-service Dockerization has weak interview narrative; multi-service compose (identity + product + order + notification + chat + Kafka + MySQL) after Phase 7 = genuine microservice orchestration demo. Same total effort either way. Will execute as full ecosystem containerization after all 5 services + Kafka built.
 
 ### Phase 6 — Microservice citizenship (the critical ones)
-- [ ] **MT28** — Refresh token flow (opaque UUID + SHA-256 hash + rotation + DB-backed revocation)
-- [ ] **MT29** — Rate limiting on `/login` and `/register`
+- [x] **MT28** — Refresh token flow: `refresh_tokens` table (V2 migration) with family_id + parent_token_id for rotation lineage; RefreshTokenEntity with LAZY ManyToOne user + self-referencing parent; RefreshTokenServiceImpl with SHA-256 hashing + SecureRandom 32-byte base64 tokens + rotation + reuse detection; POST /auth/refresh (rotates) + POST /auth/logout (revokes) endpoints. 12 bugs caught in review (CHAR vs VARCHAR schema mismatch, AUTOINCREMENT typo, parent NOT NULL breaking root tokens, double-hashing newRawToken, wrong parent reference, missing revoke, returning old token, check order masking reuse detection, UserDetails cast, LazyInitException on refresh, logout path mismatch). Deferred: family-wide invalidation on reuse (currently just throws 401), logout-all-devices, cleanup job. ✅ 2026-12-08 (revision note: `revision/MT28_refresh_tokens.md`)
+- [x] **MT29** — Per-IP token bucket rate limiting. Dependencies: `bucket4j_jdk17-core:8.23.0` + `caffeine:3.3.1`. `RateLimitProperties` nested record (@Validated + @NotNull @Min(1) Integer + Duration) binds `rate-limit.{login,register,refresh}.{capacity,refill-tokens,refill-duration}`. `BucketRegistry` with 3 separate Caffeine caches (maximumSize 10K + expireAfterAccess 1h) atomic get-or-create via `cache.get(key, mappingFunction)`. `RateLimitFilter` at HIGHEST_PRECEDENCE+10 runs right after CorrelationIdFilter, POST-only, selects bucket by URI, `tryConsumeAndReturnRemaining(1)` → ConsumptionProbe for Retry-After nanos. 429 response via SecurityErrorResponseWriter reuse. Limits: login 5/min, register 3/hour (anti-spam), refresh 20/min. Design decisions: 3 caches (cleaner API vs compound key), refillGreedy (smoother), POST-only (skip OPTIONS preflight), Integer+@Validated (fail-fast vs primitive int silent-0 default). Deferred to Phase 9: X-Forwarded-For parsing, Redis-backed distributed buckets, metrics counters, admin whitelist. ✅ 2026-12-09 (revision note: `revision/MT29_rate_limiting.md`)
 - [~] **MT30** — **DEFERRED 2026-12-07** to Phase 7 (with order-service build). Rationale: outbox pattern's value requires a real event consumer; identity-only outbox = "logging to a table." With Phase 7's notification-service consuming `UserRegistered` + `OrderPlaced` events via Kafka, end-to-end event-driven flow becomes demonstrable. Will execute MT30 for identity + order together when building order-service, with notification-service as consumer.
-- [ ] **MT31** — RS256 + JWKS (private/public key loading, signing with RS256, JWKS controller, kid header) — **this unblocks catalog Phase 3**
+- [x] **MT31** — RS256 asymmetric signing + JWKS endpoint. RSA 2048-bit key pair via openssl → `keys/private_key.pem` + `keys/public_key.pem` (git-ignored). `JwtProperties` updated (removed secret, added privateKeyPath + publicKeyPath + kid). `KeyLoader` @Configuration bean loads PEM files → RSAPrivateKey + RSAPublicKey via KeyFactory + PKCS8/X.509 KeySpec. `JwtService` migrated from HS256 to `Jwts.SIG.RS256` with `.header().keyId(kid).and()` adding kid to JWT header; verification uses publicKey. `JwksController` exposes `/.well-known/jwks.json` (RFC 7517 JWK format with kty/kid/use/alg/n/e; RFC 8615 well-known URI) — public endpoint via SecurityConfig permitAll + @SecurityRequirement(name=""). End-to-end verified: login issues RS256+kid JWT, protected endpoints verify with public key locally, JWKS endpoint returns valid JWK with 342-char base64 modulus + AQAB exponent (65537). Foundation for Phase 7 cross-service auth. Deferred: multi-key JWKS during rotation, automated rotation scheduler, Vault/KMS integration (Phase 9). ✅ 2026-12-11 (revision note: `revision/MT31_rs256_jwks.md`)
 
-### Phase 7 — Microservice integration — **Shape 2.5 LOCKED 2026-12-04**
-> Scope: identity (producer) + product-service (consumer) + order-service (orchestrator) + **notification-service (Kafka consumer)**. NO cart. Rationale: depth over breadth for SDE2; Kafka hands-on added after user confirmed May 2027 interview start (extra buffer available).
-> **Phase 7 estimated effort:** ~83h (product ~20h + order ~25h + Kafka docker setup ~2h + outbox relay upgrade ~6h + notification-service ~30h)
+### Phase 7 — FULL SCOPE (Option 3) LOCKED 2026-12-11 — 4 sub-phases over 19 weeks
+> Scope: 5-service ecosystem + critical Spring Boot enhancements + Spring Cloud + Kubernetes + interview prep.
+> **Total effort:** ~276h over 19 weeks (2026-12-11 → 2027-04-20). Capacity @ 15h/week = ~285h.
+> **Interview-ready milestone:** Mar 12, 2027 (end Phase 7B). Start applying Mar 12.
+> Risk fallback: if 7A overruns >15%, drop Spring Cloud from 7C. Never cut 7B.
 
-**Product-service work (~20h):**
-- [ ] Add `SecurityConfig` + `JwtAuthenticationFilter` (reuse identity's pattern, validation-only — no issuance)
-- [ ] Add dependency on JWT secret via shared config (initially HMAC, will migrate to JWKS after identity's MT31)
-- [ ] Finish remaining product CRUD endpoints if MT10 was incomplete
-- [ ] Add role-based protection via `@PreAuthorize` (admin for create/update/delete, user for read)
-- [ ] Add CorrelationIdFilter (reuse pattern from identity MT23)
+### Phase 7A — Core Services (Weeks 1-10, ~147h) → done Feb 19 2027
+
+**Product-service (~22h):**
+- [ ] `SecurityConfig` + `JwtAuthenticationFilter` (validation-only, JWKS-based public key fetch)
+- [ ] Spring Security starter + jjwt + JWK verification via identity's `/.well-known/jwks.json`
+- [ ] Finish remaining product CRUD endpoints
+- [ ] Role-based protection via `@PreAuthorize` (admin for create/update/delete, user for read)
+- [ ] `CorrelationIdFilter` (reuse pattern from identity MT23)
 - [ ] Integration testing with identity-service
 
-**Order-service work (~25h — NEW BUILD, demonstrates cross-service):**
+**Order-service (~27h — NEW BUILD):**
 - [ ] Scaffolding + pom + Flyway + BaseEntity
-- [ ] `OrderEntity` (one-to-many `OrderItemEntity`) + `OrderStatus` enum state machine (PENDING→CONFIRMED→SHIPPED→DELIVERED/CANCELLED)
+- [ ] `OrderEntity` (one-to-many `OrderItemEntity`) + `OrderStatus` state machine (PENDING→CONFIRMED→SHIPPED→DELIVERED/CANCELLED)
 - [ ] `BigDecimal` for currency handling
 - [ ] Repository + Service + Mapper
-- [ ] `POST /orders` — validates stock via HTTP call to product-service (RestClient / WebClient), reserves inventory, creates order record
+- [ ] `POST /orders` — validates stock via HTTP call to product-service, reserves inventory, creates order record
 - [ ] `GET /orders/my` (user's orders only) + `GET /orders/{id}` (owner or admin)
 - [ ] `GET /orders` admin-only
-- [ ] JWT validation integration (reuse pattern)
-- [ ] Publish `OrderPlaced` event via outbox pattern (reusing identity's MT30 pattern)
-- [ ] Service URL config via env var (`${PRODUCT_SERVICE_URL}`)
-- [ ] Propagate Authorization + correlation ID on outbound HTTP calls
+- [ ] JWT validation via JWKS (reuse product pattern)
+- [ ] Publish `OrderPlaced` event via outbox
+- [ ] `${PRODUCT_SERVICE_URL}` + Authorization + correlation ID propagation on outbound calls
 
-### Phase 8 — Cross-service testing — **MODERATE SCOPE LOCKED 2026-12-04**
-> Scope: targeted critical-path tests, not comprehensive coverage obsession. ~20h total.
-- [ ] Unit tests for order-service orchestration logic (mock product-service responses)
-- [ ] Integration tests for each service with `@WebMvcTest` + `MockMvc` + `jsonPath`
-- [ ] Repository tests with `@DataJpaTest` + Testcontainers MySQL
-- [ ] 2-3 critical end-to-end flows: full login → order placement → stock update, admin approval flow, rate limit triggering
-- [ ] Contract testing awareness (not implementing — discussion level)
+**Notification-service (~32h — NEW BUILD):**
+- [ ] Scaffolding + pom + Kafka consumer deps
+- [ ] Kafka consumers for `user.registered`, `order.placed`, `order.status.changed`
+- [ ] Email/SMS mock senders (log + DB record)
+- [ ] Idempotency via event ID tracking
+- [ ] DLQ for poison messages
+- [ ] Manual offset commit + error handling
+
+**Chat-service (~27h — NEW BUILD):**
+- [ ] Scaffolding + Flyway + `ChatMessageEntity` + `ChatRoomEntity`
+- [ ] `@EnableWebSocketMessageBroker`, STOMP + SockJS
+- [ ] JWT handshake auth (HandshakeInterceptor + ChannelInterceptor)
+- [ ] Chat room pattern (`/topic/room/{roomId}` broadcast via SimpMessagingTemplate)
+- [ ] History persistence + `GET /rooms/{id}/history`, `POST /rooms`, `POST /rooms/{id}/members`
+- [ ] Kafka presence events (`user.online` / `user.offline`)
+- [ ] Mock HTML+JS client for manual testing
+
+**MT30 outbox (~17h):**
+- [ ] `outbox_events` table in identity + order DBs
+- [ ] Transactional outbox write on user.registered + order.placed
+- [ ] Scheduled relay to Kafka
+- [ ] Idempotency marker (published_at)
+- [ ] notification-service as real consumer
+
+**MT27 Dockerization (~22h):**
+- [ ] Dockerfile per service (multi-stage build, slim base image)
+- [ ] docker-compose.yml: all 5 services + Kafka (KRaft) + MySQL (5 DBs)
+- [ ] Env var wiring + depends_on + healthchecks
+- [ ] Networks + volumes
+- [ ] Startup verification (full stack boot test)
 
 ---
 
-### Phase 8.5 — chat-service (WebSocket) — **LOCKED 2026-12-04**
+### Phase 7B — CRITICAL Spring Boot Enhancements (Weeks 11-13, ~38h) → done Mar 12 2027 ⭐ INTERVIEW-READY
+
+- [ ] **Testcontainers testing (~20h)** — repository `@DataJpaTest` + integration tests on 3-5 critical flows per service (auth, order placement, Kafka event propagation)
+- [ ] **Redis caching (~5h)** — product-service: cache product lookups with Spring Cache abstraction + Redis backing, TTL + eviction on update
+- [ ] **Resilience4j (~3h)** — circuit breaker + retry on order→product HTTP call, fallback behavior documented
+- [ ] **MT24 metrics revisit (~5h)** — enrich counters: `refresh.rotate.success`, `refresh.reuse.detected`, `rate.limit.hit{endpoint}`, `outbox.publish.success`, `jwks.key.served`; add `reason` tag on login failures
+- [ ] **Theory drill (~5h)** — transaction propagation flows, AOP mechanics (JDK proxy vs CGLIB), saga pattern articulation — no code, concept consolidation only
+
+---
+
+### Phase 7C — High-Value Bonus (Weeks 14-17, ~61h) → done Apr 9 2027
+
+- [ ] **Spring Cloud Config Server + Eureka (~18h)** — centralized config, encryption, service registry; replace hardcoded URLs
+- [ ] **Spring Cloud Gateway (~18h)** — single entry point; routes via Eureka; filter chain (correlation ID, JWT, rate limit at gateway)
+- [ ] **Kubernetes (~25h)** — manifests for all services + Kafka + MySQL; deploy to minikube/K3s; Deployments, Services, ConfigMaps, Secrets, Ingress; health/readiness probes
+
+**Downgraded from original Phase 9 in Option 3 lock:** GraphQL, gRPC, Kafka-deep (Streams/exactly-once). Can be added post-interview if feedback demands.
+
+---
+
+### Phase 7D — Interview Final Prep (Weeks 18-19, ~30h) → done Apr 20 2027
+
+- [ ] **STAR stories (~5h)** — behavioral prep drafted from 5-service project
+- [ ] **Mock interviews (~15h)** — 5-7 sessions (DSA + system design + behavioral)
+- [ ] **Resume polish + application round (~5h)** — target Indian product cos
+- [ ] **Portfolio README + architecture diagram (~5h)** — visual explanation for recruiters
+
+### Phase 8 — ABSORBED INTO 7B (2026-12-11 Option 3 lock)
+> Testcontainers + integration tests now sit inside Phase 7B's ~20h "Testcontainers testing" block alongside the other critical enhancements.
+
+---
+
+### Phase 8.5 — ABSORBED INTO 7A (chat-service now part of 7A service build loop)
 > User-requested 5th service after main things complete. WebSocket + STOMP protocol depth. Natural fit before Phase 9 cloud-native work.
 > **Estimated effort:** ~25h
 
@@ -116,7 +174,10 @@ type: project
 - Different protocol paradigm (stateful connection vs stateless HTTP)
 - Demonstrates handling long-lived connections + async messaging
 
-### Phase 9 — Advanced cloud-native + distributed topics — **LOCKED 2026-12-04**
+### Phase 9 — SUPERSEDED BY 7C (2026-12-11 Option 3 lock)
+> Original Phase 9 7-MT lineup collapsed to 3 MTs (Config+Eureka, Gateway, K8s) inside Phase 7C. GraphQL/gRPC/Kafka-deep downgraded — add post-interview only if feedback demands.
+
+### Phase 9 — Original lineup (archived for reference)
 > User confirmed DSA + System Design on separate track. Remaining project capacity (~106h / 7 weeks) allocated to high-interview-value advanced topics.
 > **Phase 9 estimated effort:** ~106h over ~7 weeks.
 > **Execution order chosen for dependency chain** (Config → Eureka → Gateway uses the first two; Kafka deep enhances existing notification-service; Kubernetes is last because it packages everything built so far).

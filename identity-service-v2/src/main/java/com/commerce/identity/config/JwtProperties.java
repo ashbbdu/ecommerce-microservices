@@ -11,7 +11,10 @@ import java.time.Duration;
 @ConfigurationProperties(prefix = "jwt")
 @Validated // triggers Jakarta validation at startup
 public record JwtProperties (
-    @NotBlank @Size(min = 32) String secret,
+//    @NotBlank @Size(min = 32) String secret,
+    @NotBlank String privateKeyPath,
+    @NotBlank String publicKeyPath,
+    @NotBlank String kid, // ← NEW: key identifier
     @NotNull  Duration expiration,
     @NotBlank String issuer,
     @NotNull Duration refreshTokenExpiration
