@@ -18,7 +18,7 @@
         </processorPath>
         <module name="identity-service" />
       </profile>
-      <profile name="Annotation profile for identity-service-v2" enabled="true">
+      <profile name="Annotation profile for product-service" enabled="true">
         <sourceOutputDir name="target/generated-sources/annotations" />
         <sourceTestOutputDir name="target/generated-test-sources/test-annotations" />
         <outputRelativeToContentRoot value="true" />
