@@ -107,13 +107,16 @@
 - 3.6 N+1 demo + @EntityGraph fix (1.5h)
 - 3.7 Optimistic locking (@Version) + Pessimistic (@Lock) (1h)
 
-### 7A.2 — order-service (Weeks 4-5, ~32h) — includes JWKS rebuild
+### 7A.2 — order-service (Weeks 4-5, ~33h) — includes JWKS rebuild + cascade deep teach
 
-**🎓 Pedagogical decision:** Rebuild security stack from scratch (NOT copy-paste). Second-pass teach. User-chosen for internalization.
+**🎓 Pedagogical decisions:**
+- Rebuild security stack from scratch (NOT copy-paste). Second-pass teach. User-chosen for internalization.
+- **Dedicated cascade teach** — Order→OrderItem is the natural aggregate for `CascadeType.ALL` + `orphanRemoval` deep-dive. Deferred from MT-P3 (product-category is NOT a cascade-appropriate relationship).
 
 - Scaffolding + pom + Flyway + BaseEntity (3h)
 - **🔁 Security stack rebuild (JwksProperties, JwkProvider, Jwk, JwkSet, JwksException, JwtService, JwtAuthenticationFilter, SecurityConfig, SecurityErrorResponseWriter, CustomAuthenticationEntryPoint, CustomAccessDeniedHandler) — second-pass teach (5h)**
 - OrderEntity + OrderItemEntity + OrderStatus state machine (4h)
+- **🎓 Cascade deep teach — CascadeType.PERSIST/MERGE/REMOVE/ALL, orphanRemoval vs CascadeType.REMOVE, bidirectional @OneToMany + mappedBy, add/remove helper methods, aggregate root pattern (1h)**
 - BigDecimal pricing + validation (1h)
 - Repository + Service + Mapper (3h)
 - POST /orders — validates stock via HTTP to product (4h)

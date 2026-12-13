@@ -1,17 +1,18 @@
 package com.commerce.catalog.product;
 
+import com.commerce.catalog.category.CategoryEntity;
 import com.commerce.catalog.product.dto.request.CreateProductRequest;
 import com.commerce.catalog.product.dto.response.ProductResponse;
 import org.springframework.stereotype.Component;
 
 @Component
 public class ProductMapper {
-    public ProductEntity toEntity (CreateProductRequest request) {
+    public ProductEntity toEntity (CreateProductRequest request , CategoryEntity category) {
         return ProductEntity.builder()
                 .name(request.name())
                 .description(request.description())
                 .price(request.price())
-                .category(request.category())
+                .category(category)
                 .build();
     }
 
@@ -21,7 +22,8 @@ public class ProductMapper {
                 entity.getName(),
                 entity.getDescription(),
                 entity.getPrice(),
-                entity.getCategory(),
+                entity.getCategory().getId(),
+                entity.getCategory().getName(),
                 entity.getCreatedAt(),
                 entity.getUpdatedAt()
         );

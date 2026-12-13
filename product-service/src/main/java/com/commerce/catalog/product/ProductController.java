@@ -1,10 +1,12 @@
 package com.commerce.catalog.product;
 
+import com.commerce.catalog.common.dto.response.PageResponse;
 import com.commerce.catalog.product.dto.request.CreateProductRequest;
 import com.commerce.catalog.product.dto.response.ProductResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
@@ -13,7 +15,9 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
+import java.math.BigDecimal;
 import java.net.URI;
+import java.util.List;
 import java.util.Map;
 
 @RestController
@@ -51,4 +55,36 @@ public class ProductController {
 
         return ResponseEntity.ok(response);
     }
+
+    @GetMapping
+    @PreAuthorize("hasAnyRole('USER' , 'ADMIN')")
+    public ResponseEntity<PageResponse<ProductResponse>> getProducts (Pageable pageable) {
+        return ResponseEntity.ok(productService.getProducts(pageable));
+    }
+
+    @GetMapping("/price-range")
+    @PreAuthorize("hasAnyRole('USER', 'ADMIN')")
+    public ResponseEntity<PageResponse<ProductResponse>> findByPriceRange(
+            @RequestParam BigDecimal min,
+            @RequestParam BigDecimal max,
+            Pageable pageable) {
+        return ResponseEntity.ok(productService.findByPriceRange(min, max, pageable));
+    }
+
+    @GetMapping("/category-name")
+    @PreAuthorize("hasAnyRole('USER', 'ADMIN')")
+    public ResponseEntity<PageResponse<ProductResponse>> findByCategoryName(
+            @RequestParam String categoryName,
+            Pageable pageable) {
+        return ResponseEntity.ok(productService.findByCategoryName(categoryName , pageable));
+    }
+
+    @GetMapping("/by-name")
+    @PreAuthorize("hasAnyRole('USER', 'ADMIN')")
+    public ResponseEntity<PageResponse<ProductResponse>> searchByNameLike(
+            @RequestParam String q,
+            Pageable pageable) {
+        return ResponseEntity.ok(productService.searchByNameLike(q , pageable));
+    }
+
 }

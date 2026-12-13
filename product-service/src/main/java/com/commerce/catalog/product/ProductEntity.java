@@ -1,9 +1,8 @@
 package com.commerce.catalog.product;
 
+import com.commerce.catalog.category.CategoryEntity;
 import com.commerce.catalog.common.BaseEntity;
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.Table;
+import jakarta.persistence.*;
 import lombok.*;
 
 import java.math.BigDecimal;
@@ -24,6 +23,10 @@ public class ProductEntity extends BaseEntity {
 //    99999999.99
     @Column(name = "price", nullable = false, precision = 10, scale = 2)
     private BigDecimal price;
-    @Column(name = "category", nullable = false, length = 100)
-    private String category;
+//    @Column(name = "category", nullable = false, length = 100)
+//    private String category;
+
+    @ManyToOne(fetch = FetchType.LAZY , optional = false)
+    @JoinColumn(name = "category_id" , nullable = false)
+    private CategoryEntity category;
 }

@@ -4,7 +4,7 @@
 
 **Base package:** `com.commerce.catalog`
 **Spring Boot:** 3.3.5 · **Java:** 21
-**Last updated:** 2026-12-13 (MT-P1 + MT-P2 ✅ CLOSED, MT-P3 Spring Data JPA Advanced next)
+**Last updated:** 2026-12-13 (MT-P1 + MT-P2 ✅ CLOSED, MT-P3 Sub-steps 1-3 done, Sub-step 4 Specifications next)
 
 ---
 
@@ -383,7 +383,59 @@ public static ErrorResponse of(int status, String error, String message, String 
 
 **Added:** `net.logstash.logback:logstash-logback-encoder:7.4` — provides LogstashEncoder for prod JSON log output.
 
-### 2.23 Learnings consolidated
+### 2.23 category/ package (MT-P3 Sub-step 1)
+
+- **CategoryEntity.java** — `@Entity`, extends BaseEntity, bidirectional `@OneToMany(mappedBy="category")` List<ProductEntity> (NO cascade — products don't share lifecycle with category). No `final` on collection — Hibernate must swap PersistentBag proxy.
+- **CategoryRepository.java** — `JpaRepository<CategoryEntity, Long>` + `findByName(String)` + `existsByName(String)`. Note: typo'd as `existsByEmail` initially (copy-paste from UserRepo) — fixed.
+
+### 2.24 ProductEntity.java modification (MT-P3 Sub-step 1)
+
+Replaced legacy `String category` field with `@ManyToOne(fetch=LAZY, optional=false) @JoinColumn(name="category_id", nullable=false) CategoryEntity category`. `optional=false` + `nullable=false` is defense-in-depth — ORM and DB both enforce NOT NULL.
+
+### 2.25 Flyway V2 + V3 migrations (MT-P3 Sub-step 1)
+
+- **V2** — Creates categories table, conditional seed ("Uncategorized" only if products exist), adds nullable `category_id`, backfills, enforces NOT NULL, adds FK constraint. Uses zero-downtime 3-step pattern.
+- **V3** — Drops legacy `category` VARCHAR column + its index (cleanup after V2). Example of "never edit applied migrations — add new ones" discipline.
+
+### 2.26 ProductRepository.java additions (MT-P3 Sub-steps 2-3)
+
+- **Inherited** `findAll(Pageable)` from JpaRepository — zero code for paginated list
+- **`@Query` JPQL** — `findByPriceRange(min, max, Pageable)` — BETWEEN filter
+- **`@Query` JPQL with join** — `findByCategoryName(categoryName, Pageable)` — uses `p.category.name` relationship traversal
+- **`@Query` native SQL** — `searchByNameLike(q, Pageable)` — LIKE with LOWER() for case-insensitive. Includes explicit `countQuery` (mandatory for native + Page<T>)
+
+### 2.27 ProductService + Impl additions (MT-P3 Sub-steps 2-3)
+
+4 new methods, all with `@Transactional(readOnly=true)`:
+- `getProducts(Pageable)` — basic pagination
+- `findByPriceRange(min, max, Pageable)`
+- `findByCategoryName(categoryName, Pageable)`
+- `searchByNameLike(q, Pageable)`
+
+All use manual PageResponse construction pattern (user preference over factory method).
+
+### 2.28 ProductController additions (MT-P3 Sub-steps 2-3)
+
+4 new endpoints, all with `@PreAuthorize("hasAnyRole('USER','ADMIN')")`:
+- `GET /api/v1/products` — paginated list
+- `GET /api/v1/products/price-range?min=X&max=Y` — price filter
+- `GET /api/v1/products/category-name?categoryName=X` — category filter
+- `GET /api/v1/products/by-name?q=X` — search
+
+### 2.29 application.properties addition (MT-P3 Sub-step 2)
+
+```properties
+spring.data.web.pageable.max-page-size=100
+spring.data.web.pageable.default-page-size=20
+```
+
+Caps page size (DoS protection) + sets default when client omits.
+
+### 2.30 scripts/seed_1000_products.sql (MT-P3 Sub-step 2)
+
+SQL seeder for pagination demo. Uses MySQL 8+ recursive CTE to generate 1000 unique product rows. Idempotent via `UNIX_TIMESTAMP()` in product names.
+
+### 2.31 Learnings consolidated
 
 See `revision/MT-P1_config_binding_notes.md` for detailed notes on:
 - Spring Boot's relaxed environment binding (UPPERCASE_UNDERSCORE → lowercase.dot.dash auto-mapping)
