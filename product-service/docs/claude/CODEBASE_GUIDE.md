@@ -4,7 +4,7 @@
 
 **Base package:** `com.commerce.catalog`
 **Spring Boot:** 3.3.5 · **Java:** 21
-**Last updated:** 2026-12-13 (MT-P1 + MT-P2 ✅ CLOSED, MT-P3 Sub-steps 1-3 done, Sub-step 4 Specifications next)
+**Last updated:** 2026-12-15 (MT-P1 + MT-P2 ✅ CLOSED, MT-P3 Sub-steps 1-4 done, Sub-step 5 Projections next)
 
 ---
 
@@ -435,7 +435,45 @@ Caps page size (DoS protection) + sets default when client omits.
 
 SQL seeder for pagination demo. Uses MySQL 8+ recursive CTE to generate 1000 unique product rows. Idempotent via `UNIX_TIMESTAMP()` in product names.
 
-### 2.31 Learnings consolidated
+### 2.31 product/ProductSpecifications.java (MT-P3 Sub-step 4)
+
+**Role:** Utility class with 4 static factory methods, each returning a `Specification<ProductEntity>` for one filter dimension. Composed via `Specification.where().and()` to build dynamic WHERE clauses.
+
+**Methods:**
+- `hasCategory(String name)` — entity path navigation `root.get("category").get("name")` auto-generates INNER JOIN
+- `priceAtLeast(BigDecimal min)` — direct field, `cb.greaterThanOrEqualTo`
+- `priceAtMost(BigDecimal max)` — direct field, `cb.lessThanOrEqualTo`
+- `nameContains(String q)` — case-insensitive `cb.like(cb.lower(path), "%q%")`
+
+**Design decisions:**
+- `public final class` + private constructor — pure utility, no instantiation
+- Each method returns `null` for absent filter value — Spring handles in composition
+- SQL injection safe — bind parameters via CriteriaBuilder, never string interpolation
+- Entity field names in `.get()` — JPA bridges to DB columns via `@JoinColumn`/`@Column` metadata
+
+### 2.32 ProductRepository JpaSpecificationExecutor extension (MT-P3 Sub-step 4)
+
+Already extended `JpaSpecificationExecutor<ProductEntity>` in Sub-step 1. Inherits `findAll(Specification, Pageable)`, `findOne(Specification)`, `count(Specification)`, etc. Zero code.
+
+### 2.33 ProductController unified GET /products (MT-P3 Sub-step 4)
+
+**Replaced** simple pagination endpoint with unified filterable endpoint:
+```java
+@GetMapping
+public ResponseEntity<PageResponse<ProductResponse>> getProducts(
+    @RequestParam(required = false) String categoryName,
+    @RequestParam(required = false) BigDecimal minPrice,
+    @RequestParam(required = false) BigDecimal maxPrice,
+    @RequestParam(required = false) String q,
+    @PageableDefault(size=10, page=0, sort={"createdAt","id"}, direction=ASC) Pageable pageable
+) { ... }
+```
+
+**REST-ful design:** single `/products` collection endpoint, filters as query params. No separate `/filter` endpoint.
+
+**`@PageableDefault` tie-breaker sort** by `createdAt, id` — prevents non-deterministic pagination when timestamps collide.
+
+### 2.34 Learnings consolidated
 
 See `revision/MT-P1_config_binding_notes.md` for detailed notes on:
 - Spring Boot's relaxed environment binding (UPPERCASE_UNDERSCORE → lowercase.dot.dash auto-mapping)

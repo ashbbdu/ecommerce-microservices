@@ -1,6 +1,6 @@
 # MT-P3 — Spring Data JPA Advanced
 
-> **Status:** 🚧 IN PROGRESS. Sub-steps 1-3 complete, Sub-step 4 (Specifications) next.
+> **Status:** 🚧 IN PROGRESS. Sub-steps 1-6 complete, Sub-step 7 (Locking) next.
 > **Scope:** 60% of SDE2 interview JPA surface — relationships, pagination, custom queries, dynamic filters, projections, N+1 fix, locking.
 > **Started:** 2026-12-13
 > **Expected:** ~10h across Sub-steps 1-7
@@ -29,9 +29,9 @@ Product-service me real production JPA features build karna — interview-grade 
 | 1 | Category entity + @ManyToOne + bidirectional @OneToMany + Flyway V2 + V3 cleanup | 2h | ✅ |
 | 2 | Pagination + Sorting (Pageable, Page<T>, PageResponse) | 1.5h | ✅ |
 | 3 | @Query — JPQL + native SQL | 2h | ✅ |
-| 4 | Specifications — dynamic filter endpoint | 2h | ⏳ |
-| 5 | Projections — interface-based + DTO-based | 1h | ⏳ |
-| 6 | N+1 demo + @EntityGraph fix | 1.5h | ⏳ |
+| 4 | Specifications — dynamic filter endpoint | 2h | ✅ |
+| 5 | Projections | — | 📦 folded into Sub-step 6 |
+| 6 | N+1 problem demo + @EntityGraph fix + 6 other techniques documented | 2h | ✅ |
 | 7 | Optimistic (@Version) + Pessimistic (@Lock) locking | 1h | ⏳ |
 
 ---
@@ -335,9 +335,163 @@ A: For native queries with `Page<T>` — mandatory. For JPQL with `Page<T>` — 
 
 ---
 
-## Pending (Sub-steps 4-7)
+## Sub-step 4 — Specifications (Dynamic Filters) ✅
 
-- Specifications — dynamic multi-field filter (`?category=X&minPrice=Y&maxPrice=Z`)
+### Files
+- `product/ProductSpecifications.java` (NEW) — utility class with 4 static spec factory methods
+- `product/ProductService.java` interface — unified `getProducts(...)` with optional filter params
+- `product/ProductServiceImpl.java` — spec composition via `Specification.where().and()` chain
+- `product/ProductController.java` — consolidated `GET /products` with `@RequestParam(required=false)` filters
+
+### 4 Specification factory methods
+- `hasCategory(String name)` — `cb.equal(root.get("category").get("name"), name)` → JOIN categories + WHERE c.name = ?
+- `priceAtLeast(BigDecimal min)` — `cb.greaterThanOrEqualTo(root.get("price"), min)` → WHERE p.price >= ?
+- `priceAtMost(BigDecimal max)` — `cb.lessThanOrEqualTo(root.get("price"), max)` → WHERE p.price <= ?
+- `nameContains(String q)` — `cb.like(cb.lower(root.get("name")), "%" + q.toLowerCase() + "%")` → WHERE LOWER(p.name) LIKE ?
+
+Each returns `null` when filter value absent — Spring handles gracefully in composition.
+
+### Concepts introduced
+
+#### 1. `JpaSpecificationExecutor<T>` interface
+Repository extends this → inherits `findAll(Specification, Pageable)`, `findOne(Specification)`, `count(Specification)`.
+
+#### 2. Specification composition
+```java
+Specification.where(hasCategory(cat))    // identity if null
+    .and(priceAtLeast(min))              // skipped if null
+    .and(priceAtMost(max))
+    .and(nameContains(q));
+```
+Dynamic WHERE emerges — only non-null specs contribute conditions.
+
+#### 3. Entity path navigation in CriteriaBuilder
+- `root.get("category").get("name")` → auto-generates INNER JOIN (optional=false)
+- `cb.lower(path)` → wraps column in `LOWER()`
+- Methods use entity field names, NOT DB column names
+
+#### 4. Bind parameters = SQL injection safe
+All CriteriaBuilder methods use bind parameters (?) automatically. Values are never interpolated as SQL text.
+
+#### 5. REST-ful single endpoint with optional filters
+```
+GET /api/v1/products                       → unfiltered paginated
+GET /api/v1/products?categoryName=X        → filtered by category
+GET /api/v1/products?minPrice=100&q=abc    → combined filters
+```
+One endpoint. N optional query params. Resource-oriented URL.
+
+#### 6. @PageableDefault with tie-breaker sort
+```java
+@PageableDefault(size=10, page=0, sort={"createdAt", "id"}, direction=ASC)
+```
+`id` tie-breaker ensures deterministic pagination — prevents same row appearing on multiple pages when timestamps collide.
+
+### Bugs caught in this sub-step
+
+- **`priceAtMost` initially used `greaterThanOrEqualTo`** — classic copy-paste from `priceAtLeast`. Fixed to `lessThanOrEqualTo`.
+- **Unused `ProductFilterRequest` imports** — stale from exploration of DTO-binding approach. Left for later cleanup.
+
+### Q&A from session
+
+**Q: Products aur categories kaise linked hai?**
+A: DB level → FK `products.category_id` → `categories.id`. Entity level → `@ManyToOne CategoryEntity category` via `@JoinColumn(name="category_id")`. Specifications use entity-level navigation — `root.get("category").get("name")` — Hibernate translates to SQL JOIN using the FK mapping metadata.
+
+**Q: Entity vs DTO confusion**
+A: Specifications operate on ENTITY graph (ProductEntity → category reference). DTOs come AFTER query returns, produced by mapper layer. Specification lambda has no DTO awareness.
+
+**Q: "filter" endpoint name vs just "list"?**
+A: REST-ful choice is single `GET /products` with optional query params — "filter" is a verb, not a resource. Final design: consolidated into main GET endpoint. Legacy `/price-range`, `/category-name`, `/by-name` kept as pedagogical examples showing @Query techniques.
+
+### Interview talking points ⭐
+
+**Q: When Specifications vs @Query?**
+> *"Specifications for dynamic filters where any combination applies — a search page with optional category, price range, text. Writing @Query for each combo is 2^N methods. Specifications compose predicates at runtime, giving single method, N combinations. @Query is better for fixed, single-purpose queries with complex joins or DB-specific features."*
+
+**Q: Null handling in composition?**
+> *"Factory methods return null when filter value is absent. `Specification.where(null)` returns an identity — composing with it has no effect. Service code composes unconditionally without null-checks: `where(filterA).and(filterB).and(filterC)` — if any is null, it's silently omitted from WHERE. Elegant data-driven design."*
+
+**Q: How does `root.get('category').get('name')` translate to SQL?**
+> *"Hibernate reads the `@ManyToOne @JoinColumn(name='category_id')` metadata on ProductEntity, recognizes `category` as an association, auto-generates `INNER JOIN categories c ON p.category_id = c.id`. Chaining `.get('name')` navigates into the Category entity, accessing `c.name` column. JOIN type is determined by `optional` attribute — false → INNER, true → LEFT OUTER. Field names in `.get()` are entity field names, not DB column names — JPA bridges via mapping metadata."*
+
+**Q: Can Specifications cause N+1?**
+> *"Yes — Specifications only build WHERE clause, don't affect FETCH strategy. LAZY associations on returned entities still trigger separate queries when accessed. Fix: combine Specifications with `@EntityGraph` on the repo method, OR pair with DTO projections that fetch needed columns in one query."*
+
+### Code highlight — full composition pattern
+
+```java
+@Override
+@Transactional(readOnly = true)
+public PageResponse<ProductResponse> getProducts(
+        String categoryName, BigDecimal minPrice, BigDecimal maxPrice, String q,
+        Pageable pageable) {
+    
+    Specification<ProductEntity> filter = Specification
+            .where(ProductSpecifications.hasCategory(categoryName))
+            .and(ProductSpecifications.priceAtLeast(minPrice))
+            .and(ProductSpecifications.priceAtMost(maxPrice))
+            .and(ProductSpecifications.nameContains(q));
+    
+    Page<ProductEntity> products = productRepository.findAll(filter, pageable);
+    // ... map to PageResponse
+}
+```
+
+---
+
+## Pagination optimization — advanced knowledge (not implemented, interview-ready)
+
+Current implementation uses `Page<T>` which fires 2 queries: one for content + one for COUNT. Trade-offs + alternatives:
+
+### Alternatives
+
+| Approach | Queries | Supports jump | totalElements | Use case |
+|---|---|---|---|---|
+| `Page<T>` (current) | 2 | ✅ | ✅ | Admin UIs, "N results" display |
+| `Slice<T>` | 1 (fetches size+1 to detect hasNext) | ❌ | ❌ | Infinite scroll, mobile feeds |
+| Cursor pagination | 1 | ❌ | ❌ | Public APIs (Stripe, GitHub pattern) |
+| Window `COUNT(*) OVER()` | 1 | ✅ | ✅ | Advanced, DB-specific, measure first |
+| Approx COUNT via DB stats | 1 + near-instant | ✅ | ~✅ | Google-style "about X results" |
+
+### Key trade-offs
+
+- **Deep pagination** — OFFSET 10000 LIMIT 20 reads 10,020 rows then discards 10,000. Cursor (`WHERE id > ?`) uses index seek, same cost at any depth.
+- **Count on filtered queries** — COUNT(*) with WHERE still scans matching rows. Index covering the filter columns makes it fast.
+- **Concurrent inserts** — OFFSET-based pagination can miss/duplicate rows if INSERTs happen between pages. Cursor-based is immune.
+
+### Why we stay with Page<T>
+
+- Standard, familiar in interviews
+- Our data (~1K rows) → COUNT is sub-millisecond
+- UI needs `totalPages` for "Page X of Y"
+
+### When to switch
+
+1. Table > 1M rows + deep paging → `Slice<T>` or cursor
+2. Public API / infinite scroll → cursor
+3. "About X results" UX acceptable → approx COUNT via DB stats
+
+### Interview talking points ⭐
+
+**Q: How do you optimize pagination for a 100M-row table?**
+> *"Primary move: cursor-based pagination — `WHERE id > :last_id` uses the PK index for O(log n) lookup, same cost regardless of page depth. OFFSET is linear — page 100K means reading 2M rows. Drop COUNT query entirely with `Slice<T>` + 'load more' UX, OR approximate via DB statistics for 'about X results' display. Index the filter + sort columns together (composite index). If users really need 'jump to page N', accept the tail-latency and cache aggregated count tables with periodic refresh."*
+
+**Q: `Page<T>` vs `Slice<T>` vs cursor?**
+> *"`Page<T>` is 2 queries — expected default for admin dashboards with 'Page X of Y' UI. `Slice<T>` fires only the data query (fetches `size+1` rows internally to compute hasNext) — 50% fewer queries, loses totalElements. Cursor-based uses `WHERE id > :cursor` — no COUNT, no OFFSET, constant-time at any depth; ideal for public APIs and infinite scroll but loses page-jump functionality."*
+
+---
+
+## Pending (Sub-steps 6-7)
+
+- Projections — interface-based + DTO-based for lightweight list views
+- N+1 problem — 7 standard fix techniques (plan expanded 2026-12-15 after user raised batch-loading pattern):
+  1. `@EntityGraph` — primary fix for `@ManyToOne` (apply to product-service)
+  2. JPQL `JOIN FETCH` — alternative in @Query
+  3. **Batch loading (manual IN-clause)** — canonical fix for `@OneToMany` + pagination (will apply in order-service)
+  4. `@BatchSize` — Hibernate automatic batch fetching
+  5. `@Fetch(FetchMode.SUBSELECT)` — Hibernate automatic subquery
+  6. DTO projection — bypass entity materialization
+  7. Second-level cache — reference data (Phase 7C scope)
 - Projections — interface-based + DTO-based for lightweight list views
 - N+1 explicit demo + @EntityGraph fix
 - @Version optimistic locking + concurrent update scenario

@@ -107,7 +107,7 @@
 - 3.6 N+1 demo + @EntityGraph fix (1.5h)
 - 3.7 Optimistic locking (@Version) + Pessimistic (@Lock) (1h)
 
-### 7A.2 — order-service (Weeks 4-5, ~33h) — includes JWKS rebuild + cascade deep teach
+### 7A.2 — order-service (Weeks 4-5, ~35h) — includes JWKS rebuild + cascade + batch-loading N+1 + Slice/Cursor pagination
 
 **🎓 Pedagogical decisions:**
 - Rebuild security stack from scratch (NOT copy-paste). Second-pass teach. User-chosen for internalization.
@@ -117,6 +117,8 @@
 - **🔁 Security stack rebuild (JwksProperties, JwkProvider, Jwk, JwkSet, JwksException, JwtService, JwtAuthenticationFilter, SecurityConfig, SecurityErrorResponseWriter, CustomAuthenticationEntryPoint, CustomAccessDeniedHandler) — second-pass teach (5h)**
 - OrderEntity + OrderItemEntity + OrderStatus state machine (4h)
 - **🎓 Cascade deep teach — CascadeType.PERSIST/MERGE/REMOVE/ALL, orphanRemoval vs CascadeType.REMOVE, bidirectional @OneToMany + mappedBy, add/remove helper methods, aggregate root pattern (1h)**
+- **🎓 Batch-loading N+1 fix pattern — 2-query manual IN-clause for `@OneToMany` + Pageable (user's `testProjectTaskFetchTwoQuery` reference pattern). Canonical fix when JOIN FETCH + Pageable triggers HHH000104 warning (1h)**
+- **🎓 Slice<T> + Cursor-based pagination — demonstrate single-query pagination patterns for order history endpoint; natural fit since order history is typically infinite-scroll per user (1h)**
 - BigDecimal pricing + validation (1h)
 - Repository + Service + Mapper (3h)
 - POST /orders — validates stock via HTTP to product (4h)

@@ -2,11 +2,14 @@ package com.commerce.catalog.product;
 
 import com.commerce.catalog.common.dto.response.PageResponse;
 import com.commerce.catalog.product.dto.request.CreateProductRequest;
+import com.commerce.catalog.product.dto.request.ProductFilterRequest;
 import com.commerce.catalog.product.dto.response.ProductResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
@@ -58,8 +61,13 @@ public class ProductController {
 
     @GetMapping
     @PreAuthorize("hasAnyRole('USER' , 'ADMIN')")
-    public ResponseEntity<PageResponse<ProductResponse>> getProducts (Pageable pageable) {
-        return ResponseEntity.ok(productService.getProducts(pageable));
+    public ResponseEntity<PageResponse<ProductResponse>> getProducts (
+            @RequestParam(required = false) String categoryName,
+            @RequestParam(required = false) BigDecimal minPrice,
+            @RequestParam(required = false) BigDecimal maxPrice,
+            @RequestParam(required = false) String q,
+            @PageableDefault(size = 10 , page = 0 , sort = {"createdAt" , "id"} , direction = Sort.Direction.ASC) Pageable pageable) {
+        return ResponseEntity.ok(productService.getProducts(categoryName , minPrice , maxPrice , q , pageable));
     }
 
     @GetMapping("/price-range")

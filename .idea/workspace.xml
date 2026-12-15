@@ -5,23 +5,17 @@
   </component>
   <component name="ChangeListManager">
     <list default="true" id="16798b4b-43a6-495c-8380-b1ea3b742edd" name="Changes" comment="">
-      <change afterPath="$PROJECT_DIR$/product-service/src/main/java/com/commerce/catalog/category/CategoryEntity.java" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/product-service/src/main/java/com/commerce/catalog/category/CategoryRepository.java" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/product-service/src/main/resources/db/migration/V2__create_categories_and_add_product_fk.sql" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/product-service/src/main/resources/db/migration/V3__drop_legacy_category_column.sql" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/product-service/src/main/java/com/commerce/catalog/common/dto/response/SliceResponse.java" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/product-service/src/main/java/com/commerce/catalog/product/ProductSpecifications.java" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/product-service/src/main/java/com/commerce/catalog/product/dto/request/ProductFilterRequest.java" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/SDE2_ROADMAP.md" beforeDir="false" afterPath="$PROJECT_DIR$/SDE2_ROADMAP.md" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/product-service/docs/claude/CODEBASE_GUIDE.md" beforeDir="false" afterPath="$PROJECT_DIR$/product-service/docs/claude/CODEBASE_GUIDE.md" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/product-service/docs/claude/revision/INDEX.md" beforeDir="false" afterPath="$PROJECT_DIR$/product-service/docs/claude/revision/INDEX.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/product-service/docs/claude/revision/MT-P3_jpa_advanced.md" beforeDir="false" afterPath="$PROJECT_DIR$/product-service/docs/claude/revision/MT-P3_jpa_advanced.md" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/product-service/src/main/java/com/commerce/catalog/product/ProductController.java" beforeDir="false" afterPath="$PROJECT_DIR$/product-service/src/main/java/com/commerce/catalog/product/ProductController.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/product-service/src/main/java/com/commerce/catalog/product/ProductEntity.java" beforeDir="false" afterPath="$PROJECT_DIR$/product-service/src/main/java/com/commerce/catalog/product/ProductEntity.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/product-service/src/main/java/com/commerce/catalog/product/ProductMapper.java" beforeDir="false" afterPath="$PROJECT_DIR$/product-service/src/main/java/com/commerce/catalog/product/ProductMapper.java" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/product-service/src/main/java/com/commerce/catalog/product/ProductRepository.java" beforeDir="false" afterPath="$PROJECT_DIR$/product-service/src/main/java/com/commerce/catalog/product/ProductRepository.java" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/product-service/src/main/java/com/commerce/catalog/product/ProductService.java" beforeDir="false" afterPath="$PROJECT_DIR$/product-service/src/main/java/com/commerce/catalog/product/ProductService.java" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/product-service/src/main/java/com/commerce/catalog/product/ProductServiceImpl.java" beforeDir="false" afterPath="$PROJECT_DIR$/product-service/src/main/java/com/commerce/catalog/product/ProductServiceImpl.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/product-service/src/main/java/com/commerce/catalog/product/dto/request/CreateProductRequest.java" beforeDir="false" afterPath="$PROJECT_DIR$/product-service/src/main/java/com/commerce/catalog/product/dto/request/CreateProductRequest.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/product-service/src/main/java/com/commerce/catalog/product/dto/response/ProductResponse.java" beforeDir="false" afterPath="$PROJECT_DIR$/product-service/src/main/java/com/commerce/catalog/product/dto/response/ProductResponse.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/product-service/src/main/resources/application-dev.properties" beforeDir="false" afterPath="$PROJECT_DIR$/product-service/src/main/resources/application-dev.properties" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -32,8 +26,8 @@
     <option name="RECENT_TEMPLATES">
       <list>
         <option value="Record" />
-        <option value="Class" />
         <option value="Interface" />
+        <option value="Class" />
       </list>
     </option>
   </component>

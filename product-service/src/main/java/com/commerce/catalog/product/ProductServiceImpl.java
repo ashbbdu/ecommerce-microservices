@@ -6,10 +6,12 @@ import com.commerce.catalog.common.dto.response.PageResponse;
 import com.commerce.catalog.common.exception.ResourceAlreadyExistsException;
 import com.commerce.catalog.common.exception.ResourceNotFoundException;
 import com.commerce.catalog.product.dto.request.CreateProductRequest;
+import com.commerce.catalog.product.dto.request.ProductFilterRequest;
 import com.commerce.catalog.product.dto.response.ProductResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -47,10 +49,22 @@ public class ProductServiceImpl implements ProductService{
 
     @Override
     @Transactional(readOnly = true)
-    public PageResponse<ProductResponse> getProducts(Pageable pageable) {
-        Page<ProductEntity> products = productRepository.findAll(pageable);
+    public PageResponse<ProductResponse> getProducts(String categoryName , BigDecimal minPrice ,BigDecimal maxPrice , String q , Pageable pageable) {
+
+//        Here we can use ProductFilterRequest instead of using three String categoryName , BigDecimal minPrice ,BigDecimal maxPrice
+        Specification<ProductEntity> filter = Specification
+                .where(ProductSpecifications.hasCategory(categoryName))
+                .and(ProductSpecifications.priceAtLeast(minPrice))
+                .and(ProductSpecifications.priceAtMost(maxPrice))
+                .and(ProductSpecifications.nameContains(q));
+
+
+        Page<ProductEntity> products = productRepository.findAll(filter , pageable);
 
         List<ProductResponse> content = products.getContent().stream().map(productMapper::toResponse).toList();
+
+
+
         return new PageResponse<>(
                 content,
                 products.getNumber(),
