@@ -8,6 +8,7 @@
         <option value="$PROJECT_DIR$/identity-service/pom.xml" />
         <option value="$PROJECT_DIR$/identity-service-v2/pom.xml" />
         <option value="$PROJECT_DIR$/identity-serivce-v2/pom.xml" />
+        <option value="$PROJECT_DIR$/order-service/pom.xml" />
       </list>
     </option>
   </component>

@@ -212,3 +212,153 @@ Fresh Maven project folder needs explicit import (either via `File → Open → 
 - Files built: `identity-service-v2/pom.xml`, `src/main/java/com/commerce/identity/IdentityServiceApplication.java`, `src/test/java/com/commerce/identity/IdentityServiceApplicationTests.java`, Maven wrapper (3 files)
 - Related MASTER_PLAN entry: Phase 1, MT1 ✅
 - Reference: catalog MT1 revision note for full concept depth
+
+---
+
+## 🚀 Scaffolding reference — how to generate ANY new service (2026-12-17)
+
+**Context:** When starting a new service (order-service, notification-service, chat-service), use one of these approaches to generate the project with wrapper + pinned Spring Boot version.
+
+### Option A — Spring Initializr via curl (RECOMMENDED — 1 command)
+
+Pins Spring Boot 3.3.5 exactly. Downloads zip with:
+- ✅ Working Maven wrapper (`mvnw`, `mvnw.cmd`, `.mvn/wrapper/`)
+- ✅ Correct `pom.xml` with Spring Boot 3.3.5 parent + Java 21
+- ✅ All requested dependencies declared
+- ✅ `src/main/java/...` + `src/test/java/...` structure
+- ✅ `.gitignore`
+- ✅ Main application class
+- ✅ Smoke test class
+
+```bash
+curl https://start.spring.io/starter.zip \
+  -d bootVersion=3.3.5 \
+  -d type=maven-project \
+  -d language=java \
+  -d javaVersion=21 \
+  -d groupId=com.commerce \
+  -d artifactId=SERVICE_NAME \
+  -d name=SERVICE_NAME \
+  -d packageName=com.commerce.SERVICE_PACKAGE \
+  -d dependencies=COMMA_SEPARATED_DEP_IDS \
+  -o /tmp/SERVICE_NAME.zip
+
+# Extract to workspace
+unzip /tmp/SERVICE_NAME.zip -d /path/to/ecommerce-microservice/
+rm /tmp/SERVICE_NAME.zip
+
+# Fix executable bit on mvnw (ZIP strips it on Mac/Linux)
+cd /path/to/ecommerce-microservice/SERVICE_NAME
+chmod +x mvnw
+
+# Verify
+./mvnw --version
+```
+
+### Common dependency IDs (comma-separated in `dependencies=...` param)
+
+| ID | Purpose |
+|---|---|
+| `web` | Spring Web (REST) |
+| `security` | Spring Security |
+| `data-jpa` | Spring Data JPA + Hibernate |
+| `flyway` | Flyway Migration |
+| `mysql` | MySQL Driver |
+| `lombok` | Lombok |
+| `validation` | Bean Validation |
+| `actuator` | Spring Boot Actuator |
+
+### Example — order-service scaffolding
+
+```bash
+curl https://start.spring.io/starter.zip \
+  -d bootVersion=3.3.5 \
+  -d type=maven-project \
+  -d language=java \
+  -d javaVersion=21 \
+  -d groupId=com.commerce \
+  -d artifactId=order-service \
+  -d name=order-service \
+  -d packageName=com.commerce.order \
+  -d dependencies=web,security,data-jpa,flyway,mysql,lombok,validation \
+  -o /tmp/order-service.zip
+
+unzip /tmp/order-service.zip -d /Users/ashishsrivastava/Documents/Personal/ecommerce-microservice/
+rm /tmp/order-service.zip
+
+cd /Users/ashishsrivastava/Documents/Personal/ecommerce-microservice/order-service
+chmod +x mvnw
+./mvnw --version
+```
+
+**Done in 30 seconds. Spring Boot 3.3.5 locked. Wrapper working.**
+
+### Option B — Browser (manual UI)
+
+1. Open `https://start.spring.io/#!type=maven-project&language=java&platformVersion=3.3.5&javaVersion=21`
+   - **Critical:** `platformVersion=3.3.5` in URL pins Spring Boot version
+   - UI dropdown may show newer versions by default; URL param overrides
+2. Fill Group/Artifact/Name/Description/Package name
+3. Add dependencies via ADD DEPENDENCIES button
+4. Click GENERATE → download zip
+5. Extract + `chmod +x mvnw`
+
+### Option C — Manual folder creation + generate wrapper (fallback)
+
+Only if you insist on manual approach (not recommended — more error-prone):
+
+```bash
+mkdir -p /path/to/ecommerce-microservice/SERVICE_NAME
+cd /path/to/ecommerce-microservice/SERVICE_NAME
+
+# Requires system Maven installed:
+mvn wrapper:wrapper -Dmaven=3.9.12 -Dtype=only-script
+
+chmod +x mvnw
+
+# Then MANUALLY create:
+# - pom.xml (with Spring Boot 3.3.5 parent)
+# - src/main/java/com/commerce/SERVICE/MainApplication.java
+# - src/main/resources/application.properties
+# - src/test/java/com/commerce/SERVICE/MainApplicationTests.java
+# - .gitignore
+```
+
+**Why discouraged:** 10+ files to create by hand, easy to miss something. Option A does all of this in 1 command.
+
+### ⚠️ Common scaffolding mistakes (learned 2026-12-17)
+
+1. **Overwriting existing service's pom.xml** — Happened during order-service scaffolding: accidentally wrote the new `pom.xml` into `product-service/pom.xml` location, destroying its deps. **Always verify `pwd` before file write operations.**
+
+2. **Forgetting to `chmod +x mvnw`** — ZIP extraction on Mac/Linux strips executable bit. First `./mvnw` call fails with "Permission denied."
+
+3. **Assuming Initializr can't pin old versions** — Initializr fully supports any released Spring Boot version via `bootVersion=X.Y.Z` param or URL fragment `platformVersion=X.Y.Z`. The UI default dropdown shows recent versions but backend accepts all.
+
+4. **Copying wrapper from other service** — Technically works (wrapper files are generic) but risks copying wrong `pom.xml` alongside. Use Initializr for cleaner result.
+
+5. **Missing permissions in git** — After `chmod +x mvnw`, run `git update-index --chmod=+x mvnw` before commit. Otherwise executable bit lost on fresh clones (especially Windows → Unix).
+
+### Verify scaffolding worked
+
+```bash
+cd SERVICE_NAME
+ls -la mvnw                       # -rwxr-xr-x (has 'x' = executable)
+ls .mvn/wrapper/                  # maven-wrapper.properties
+cat .mvn/wrapper/maven-wrapper.properties  # should show 3.9.12
+./mvnw --version                  # Apache Maven 3.9.12 ...
+./mvnw clean compile              # BUILD SUCCESS
+```
+
+### Interview talking point ⭐
+
+> *"For scaffolding microservices, I use `curl` against `start.spring.io/starter.zip` with explicit `bootVersion=3.3.5` to pin the Spring Boot version — Spring Initializr's backend accepts any released version regardless of UI dropdown contents. This gives reproducible project templates across the team: same Maven wrapper version, same Spring Boot version, same Java version, same starter deps. One curl command replaces 10+ manual file creation steps and prevents subtle scaffold inconsistencies like different `maven-wrapper.properties` across services."*
+
+### Reference — currently scaffolded services
+
+| Service | Scaffold method | Spring Boot | Java |
+|---|---|---|---|
+| identity-service-v2 | Spring Initializr (UI) | 3.3.5 | 21 |
+| product-service | Spring Initializr (UI) | 3.3.5 | 21 |
+| order-service | curl Initializr (recommended) | 3.3.5 | 21 |
+| notification-service | TBD — use curl approach | 3.3.5 | 21 |
+| chat-service | TBD — use curl approach | 3.3.5 | 21 |
