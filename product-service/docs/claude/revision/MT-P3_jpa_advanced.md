@@ -1,6 +1,6 @@
 # MT-P3 — Spring Data JPA Advanced
 
-> **Status:** 🚧 IN PROGRESS. Sub-steps 1-6 complete, Sub-step 7 (Locking) next.
+> **Status:** ✅ CLOSED (as of 2026-12-15). Sub-steps 1-6 complete. Sub-step 7 (Locking) DEFERRED to Phase 7B Testcontainers where concurrency can be properly demo'd.
 > **Scope:** 60% of SDE2 interview JPA surface — relationships, pagination, custom queries, dynamic filters, projections, N+1 fix, locking.
 > **Started:** 2026-12-13
 > **Expected:** ~10h across Sub-steps 1-7
@@ -32,7 +32,7 @@ Product-service me real production JPA features build karna — interview-grade 
 | 4 | Specifications — dynamic filter endpoint | 2h | ✅ |
 | 5 | Projections | — | 📦 folded into Sub-step 6 |
 | 6 | N+1 problem demo + @EntityGraph fix + 6 other techniques documented | 2h | ✅ |
-| 7 | Optimistic (@Version) + Pessimistic (@Lock) locking | 1h | ⏳ |
+| 7 | Optimistic (@Version) + Pessimistic (@Lock) locking | 2h | 📦 DEFERRED to Phase 7B Testcontainers (needs concurrent test harness) |
 
 ---
 
@@ -481,17 +481,396 @@ Current implementation uses `Page<T>` which fires 2 queries: one for content + o
 
 ---
 
-## Pending (Sub-steps 6-7)
+## Sub-step 6 — N+1 Problem + 7 Fix Techniques ✅
 
-- Projections — interface-based + DTO-based for lightweight list views
-- N+1 problem — 7 standard fix techniques (plan expanded 2026-12-15 after user raised batch-loading pattern):
-  1. `@EntityGraph` — primary fix for `@ManyToOne` (apply to product-service)
-  2. JPQL `JOIN FETCH` — alternative in @Query
-  3. **Batch loading (manual IN-clause)** — canonical fix for `@OneToMany` + pagination (will apply in order-service)
-  4. `@BatchSize` — Hibernate automatic batch fetching
-  5. `@Fetch(FetchMode.SUBSELECT)` — Hibernate automatic subquery
-  6. DTO projection — bypass entity materialization
-  7. Second-level cache — reference data (Phase 7C scope)
+### Problem statement
+
+**N+1 query problem:** Fetching N parent entities and then accessing their LAZY association N times → triggers N child queries. Total queries: `N + 1`.
+
+**Formula:**
+```
+1 (parent query) + N (child queries, one per parent) = N + 1
+```
+
+Cost scales linearly with data → kills performance at scale.
+
+### Root cause — LAZY + loop/stream/serialization
+
+```java
+List<Product> products = productRepo.findAll();  // Query 1
+for (Product p : products) {
+    p.getCategory().getName();  // Each triggers 1 query = Query 2..N+1
+}
+```
+
+### Why first-level cache masks N+1 in dev
+
+Hibernate session cache deduplicates by `(Class, ID)`. If all 100 products point to same Category#1, only 1 category query fires. **Prod with diverse references → full N+1 unfolds.**
+
+**Rule:** Never rely on first-level cache to mask N+1. Fix it structurally.
+
+---
+
+### Demo in product-service (reproduced 2026-12-15)
+
+**Setup:**
+- Diversified product data: 1006 products spread across 10 categories via `UPDATE products SET category_id = FLOOR(1 + RAND() * 10)`
+- Enabled `logging.level.org.hibernate.SQL=DEBUG`
+- Hit `GET /api/v1/products?size=20`
+
+**Result BEFORE fix:**
+- 1 products query (SELECT p.* ... LIMIT 20)
+- 8 unique categories accessed → 8 category SELECTs (first-level cache deduped within page)
+- 1 COUNT query
+- **Total: 10 queries**
+
+**Scales badly:** 100 products across 100 categories = 102 queries.
+
+---
+
+### Fix applied — `@EntityGraph`
+
+**File:** `ProductRepository.java`
+
+```java
+@EntityGraph(attributePaths = {"category"})
+@Override
+Page<ProductEntity> findAll(Specification<ProductEntity> spec, Pageable pageable);
+```
+
+**Result AFTER fix:** 10 → 2 queries
+```sql
+-- Query 1: data with JOIN
+SELECT p.*, c.* FROM products p
+LEFT JOIN categories c ON c.id = p.category_id
+WHERE ... ORDER BY ... LIMIT 20
+
+-- Query 2: count (pagination metadata)
+SELECT COUNT(*) FROM products p WHERE ...
+```
+
+**80% reduction. Single-line fix.**
+
+---
+
+### Why `@ManyToOne` fix is clean but `@OneToMany` isn't
+
+**Scalar association (`@ManyToOne` / `@OneToOne`):**
+- 1 parent = 1 row in JOIN result
+- LIMIT 20 → exactly 20 products returned
+- JOIN FETCH works cleanly
+
+**Collection association (`@OneToMany` / `@ManyToMany`):**
+- 1 parent with N children = N rows in JOIN result (row duplication)
+- LIMIT 20 slices mid-collection → corrupts data boundaries
+- Hibernate warns `HHH000104` and falls back to in-memory pagination (OOM risk at scale)
+
+**Rule:** JOIN FETCH / @EntityGraph works for scalar associations, NOT for collections with pagination.
+
+---
+
+### 7 N+1 Fix Techniques (comprehensive)
+
+#### 1. `@EntityGraph` ⭐ PRIMARY (70% of real usage)
+
+Declarative fetch override on repository method.
+
+```java
+@EntityGraph(attributePaths = {"category"})
+@Override
+Page<ProductEntity> findAll(Specification<ProductEntity> spec, Pageable pageable);
+```
+
+**When to use:**
+- `@ManyToOne` / `@OneToOne` associations
+- Works with inherited methods, derived queries, Specifications
+- Default choice unless there's a specific reason to use something else
+
+**Trade-offs:**
+- ✅ Works with pagination naturally (scalar assoc)
+- ✅ Keeps LAZY default globally
+- ✅ Declarative — annotation-based
+- ❌ Fails silently with `@OneToMany` + Pageable (collection fetch warning)
+- ❌ Static paths — not truly dynamic
+
+**Generates:** `LEFT OUTER JOIN` (safer default regardless of `optional`)
+
+---
+
+#### 2. JPQL `JOIN FETCH` (< 5% usage)
+
+Explicit fetch join inside `@Query`.
+
+```java
+@Query("""
+    SELECT p FROM ProductEntity p
+    JOIN FETCH p.category
+    WHERE p.price BETWEEN :min AND :max
+""")
+Page<ProductEntity> findByPriceRangeWithCategory(
+    @Param("min") BigDecimal min,
+    @Param("max") BigDecimal max,
+    Pageable pageable);
+```
+
+**When to use:**
+- Already writing custom `@Query` for other reasons (complex JOIN, projection)
+- Want INNER JOIN semantics explicit
+
+**Trade-offs:**
+- ✅ Fine-grained control inline with query
+- ❌ Lives inside query string — not reusable across methods
+- ❌ Same collection + Pageable restriction as @EntityGraph
+
+**Rule:** @EntityGraph is preferred unless you already have a custom query.
+
+---
+
+#### 3. Batch Loading (manual IN-clause) ⭐ MANDATORY for @OneToMany + Pageable
+
+Two separate queries, group in memory.
+
+**Pattern (will apply in order-service):**
+```java
+@Override
+@Transactional(readOnly = true)
+public PageResponse<OrderResponse> list(OrderFilterRequest filter, Pageable pageable) {
+    // Query 1: fetch parent page (pagination works since no JOIN)
+    Page<OrderEntity> orders = orderRepository.findAll(
+            OrderSpecifications.filter(filter), pageable);
+    
+    List<Long> orderIds = orders.getContent().stream()
+            .map(OrderEntity::getId).toList();
+    
+    // Query 2: fetch ALL children for these parents (IN clause, no pagination)
+    List<OrderItemEntity> items = orderIds.isEmpty()
+            ? List.of()
+            : orderItemRepository.findByOrderIdIn(orderIds);
+    
+    // Group children by parent ID
+    Map<Long, List<OrderItemEntity>> itemsByOrder = items.stream()
+            .collect(Collectors.groupingBy(i -> i.getOrder().getId()));
+    
+    // Assemble DTOs
+    List<OrderResponse> content = orders.getContent().stream()
+            .map(order -> {
+                OrderResponse dto = toOrderResponse(order);
+                dto.setItems(itemsByOrder.getOrDefault(order.getId(), List.of())
+                        .stream().map(this::toItemResponse).toList());
+                return dto;
+            }).toList();
+    
+    return new PageResponse<>(content, orders.getNumber(), orders.getSize(),
+            orders.getTotalElements(), orders.getTotalPages(),
+            orders.hasNext(), orders.hasPrevious());
+}
+```
+
+**When to use:**
+- `@OneToMany` or `@ManyToMany` + Pageable
+- JOIN FETCH triggers `HHH000104` warning
+- Any time collection cardinality would break pagination
+
+**Trade-offs:**
+- ✅ Only reliable pagination for parent-with-collection
+- ✅ 2 queries total (vs N+1), bounded by page size
+- ❌ Manual boilerplate (helper method per aggregate)
+- ❌ Not a Spring Data one-liner
+- ❌ Empty parent-ID list check required (`IN ()` is SQL error)
+
+**Interview framing:** "The one case where @EntityGraph won't help — must manually paginate parents, batch-fetch children."
+
+---
+
+#### 4. `@BatchSize` (< 2% but underrated)
+
+Hibernate automatic batch fetching on LAZY association.
+
+```java
+@ManyToOne(fetch = FetchType.LAZY)
+@BatchSize(size = 20)
+private CategoryEntity category;
+```
+
+**How it works:**
+Instead of 20 individual `SELECT ... WHERE id = ?` queries when 20 LAZY proxies are accessed, Hibernate batches into one:
+```sql
+SELECT * FROM categories WHERE id IN (?, ?, ..., 20 values)
+```
+
+**When to use:**
+- Legacy code where refactoring to @EntityGraph is risky
+- Global "safety net" for accidental LAZY access
+- Works with both `@ManyToOne` and `@OneToMany` (unlike JOIN FETCH)
+
+**Trade-offs:**
+- ✅ Zero query refactoring needed
+- ✅ Catches accidental N+1 everywhere
+- ❌ Many devs don't know this annotation exists
+- ❌ Fires only after first LAZY access — not proactive
+- ❌ Batches may not align with actual access pattern
+
+**Interview depth signal** when mentioned.
+
+---
+
+#### 5. `@Fetch(FetchMode.SUBSELECT)` (< 1%)
+
+Hibernate automatic subquery for collection LAZY loads.
+
+```java
+@OneToMany(mappedBy = "order")
+@Fetch(FetchMode.SUBSELECT)
+private List<OrderItemEntity> items;
+```
+
+**How it works:**
+When first LAZY collection access happens, Hibernate issues one subquery for ALL parents seen so far:
+```sql
+SELECT * FROM order_items
+WHERE order_id IN (SELECT id FROM orders WHERE ...)
+```
+
+**When to use:**
+- @OneToMany collection + want automatic batching without manual code
+- Alternative to batch loading when you can modify the entity
+
+**Trade-offs:**
+- ✅ Automatic, no manual query
+- ❌ Fires only when collection accessed
+- ❌ Subquery can be inefficient on large datasets
+- ❌ Niche — rarely reach for
+
+---
+
+#### 6. DTO Projection (20% usage, growing)
+
+Bypass entity materialization entirely.
+
+```java
+public record ProductListItem(
+    Long id,
+    String name,
+    BigDecimal price,
+    String categoryName
+) {}
+
+@Query("""
+    SELECT new com.commerce.catalog.product.dto.response.ProductListItem(
+        p.id, p.name, p.price, c.name
+    )
+    FROM ProductEntity p JOIN p.category c
+""")
+Page<ProductListItem> findAllAsListItem(Pageable pageable);
+```
+
+**When to use:**
+- Read-only list views
+- Only need subset of fields (memory + bandwidth savings)
+- Want Jackson-direct serialization (no mapper)
+
+**Trade-offs:**
+- ✅ Single query, no entity materialization, no LAZY concerns
+- ✅ Only fetches needed columns
+- ❌ Can't use for writes/updates (not managed entities)
+- ❌ Constructor expression verbose (fully-qualified class name)
+- ❌ Not easily combined with Specifications
+
+---
+
+#### 7. Second-level cache (10% of apps, not per-method)
+
+Cross-session entity cache.
+
+```java
+@Entity
+@Cache(usage = CacheConcurrencyStrategy.READ_WRITE)
+public class CategoryEntity { ... }
+```
+
+Requires Hibernate second-level cache provider (Hazelcast, Caffeine, EHCache, etc.).
+
+**How it works:**
+First LAZY access → DB query → cached entity. Subsequent sessions hit cache instead of DB. N+1 accidentally mitigated for cached entities.
+
+**When to use:**
+- Reference data (categories, countries, currencies, feature flags)
+- Rarely-written-to tables
+- Platform-level decision, not per-endpoint pattern
+
+**Trade-offs:**
+- ✅ Dramatic speedup for cached reads
+- ❌ Significant setup effort (provider config, serialization, expiry policy)
+- ❌ Cache-invalidation complexity (stale reads if misconfigured)
+- ❌ Not strictly an N+1 fix — operational optimization
+
+**Phase 7C scope.**
+
+---
+
+### Decision tree (what SDE2s actually use)
+
+```
+Need to fetch an association?
+    │
+    ├─ @ManyToOne / @OneToOne?
+    │       │
+    │       ├─ Need full entity? → @EntityGraph    ⭐ 70%
+    │       └─ List endpoint, slim DTO? → DTO Projection  ⭐ 20%
+    │
+    ├─ @OneToMany with Pageable?
+    │       └─ Batch loading (manual IN)           ⭐ 5-7%
+    │
+    └─ Legacy code / global safety net?
+            └─ @BatchSize                          ⭐ rare but useful
+```
+
+**95% of real decisions = 3 techniques.** Rest are specialists' tools.
+
+---
+
+### Interview framing ⭐
+
+**Q: How do you handle N+1 in Spring Boot?**
+> *"Primary tool: `@EntityGraph` on repository methods — declarative fetch override that works with Specifications, derived queries, and inherited methods. Default for `@ManyToOne` associations. For read-heavy list endpoints where I don't need the full entity, I use DTO projections via JPQL constructor expressions — fewer columns, no LAZY proxy concerns, Jackson-friendly. For `@OneToMany` with pagination — the one case where JOIN FETCH won't work due to in-memory pagination fallback — I use a batch-loading pattern: paginate parents in query 1, fetch all children via IN-clause in query 2, assemble DTOs with grouped children. Three techniques cover 95% of real cases. Hibernate has `@BatchSize` and second-level cache for deeper optimization, but that's typically a platform-level decision."*
+
+**Q: Why can't @EntityGraph fix @OneToMany + Pageable?**
+> *"Collection associations cause row duplication in the JOIN result — one parent with N children produces N rows. When you apply LIMIT to that JOIN result, you slice across parent-child boundary and get partial data. Hibernate detects this via HHH000104 warning and falls back to in-memory pagination — fetches the entire result set, then paginates in Java heap. OOM risk at scale. The clean fix is batch loading: paginate parents in query 1 (no JOIN), fetch children via IN-clause in query 2."*
+
+**Q: First-level cache masking N+1 in dev — what's the risk?**
+> *"Hibernate's session cache deduplicates by (Class, ID). If all 100 products point to Category#1 in dev test data, only one Category query fires — looks fine. In production with diverse references, full N+1 unfolds. First-level cache is a lucky accident, not a design pattern. Always structurally fix N+1, verify via SQL logs or query count assertions in tests, don't rely on cache deduplication."*
+
+**Q: @BatchSize vs @EntityGraph?**
+> *"@EntityGraph is proactive — fetches association eagerly in the main query. @BatchSize is reactive — fires only when LAZY association is accessed, then batches subsequent accesses into fewer queries. @EntityGraph is cleaner for known access patterns; @BatchSize is a global safety net for unknown or legacy access patterns. In new code, prefer @EntityGraph. @BatchSize shines in legacy codebases where refactoring queries is risky."*
+
+### Code highlights
+
+**product-service fix (applied):**
+```java
+@EntityGraph(attributePaths = {"category"})
+@Override
+Page<ProductEntity> findAll(Specification<ProductEntity> spec, Pageable pageable);
+```
+
+**order-service pattern (will apply):**
+```java
+// Query 1: paginate parents
+Page<OrderEntity> orders = orderRepository.findAll(spec, pageable);
+List<Long> orderIds = orders.getContent().stream().map(OrderEntity::getId).toList();
+
+// Query 2: batch children via IN
+List<OrderItemEntity> items = orderIds.isEmpty()
+    ? List.of()
+    : orderItemRepository.findByOrderIdIn(orderIds);
+
+// Group + assemble
+Map<Long, List<OrderItemEntity>> itemsByOrder = items.stream()
+    .collect(Collectors.groupingBy(i -> i.getOrder().getId()));
+```
+
+---
+
+## Pending (Sub-step 7)
 - Projections — interface-based + DTO-based for lightweight list views
 - N+1 explicit demo + @EntityGraph fix
 - @Version optimistic locking + concurrent update scenario

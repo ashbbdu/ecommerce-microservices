@@ -4,6 +4,8 @@ import com.commerce.catalog.common.dto.response.PageResponse;
 import com.commerce.catalog.product.dto.request.CreateProductRequest;
 import com.commerce.catalog.product.dto.request.ProductFilterRequest;
 import com.commerce.catalog.product.dto.response.ProductResponse;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
@@ -27,11 +29,14 @@ import java.util.Map;
 @RequestMapping("/api/v1/products")
 @RequiredArgsConstructor
 @Validated // to support path params etc
+
+@Tag(name = "Products" , description = "Products Catalog Endpoints")
 public class ProductController {
     private final ProductService productService;
 
     @GetMapping("/me-check")
     @PreAuthorize("hasAnyRole('ADMIN' , 'USER')")
+    @Operation(summary = "Check Permission on me")
     public ResponseEntity<Map<String , String>> meCheck () {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         return ResponseEntity.ok(Map.of("subject" , authentication.getName() , "role" , authentication.getAuthorities().iterator().next().getAuthority()));
@@ -40,6 +45,7 @@ public class ProductController {
 
     @PostMapping
     @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Create Products Request")
     public ResponseEntity<ProductResponse> create (@Valid @RequestBody CreateProductRequest request) {
         ProductResponse response = productService.create(request);
         URI location = ServletUriComponentsBuilder
@@ -53,6 +59,7 @@ public class ProductController {
 
     @GetMapping(path = "/{productId}")
     @PreAuthorize("hasAnyRole('USER' , 'ADMIN')")
+    @Operation(summary = "Get Product By Id")
     public ResponseEntity<ProductResponse> getById (@PathVariable @Positive Long productId) {
         ProductResponse response = productService.getById(productId);
 
@@ -61,6 +68,7 @@ public class ProductController {
 
     @GetMapping
     @PreAuthorize("hasAnyRole('USER' , 'ADMIN')")
+    @Operation(summary = "Get All Products")
     public ResponseEntity<PageResponse<ProductResponse>> getProducts (
             @RequestParam(required = false) String categoryName,
             @RequestParam(required = false) BigDecimal minPrice,

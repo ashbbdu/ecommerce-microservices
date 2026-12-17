@@ -88,8 +88,9 @@ Product-service already has catalog work from Phases 1-10 (catalog rebuild track
 |---|---|---|---|
 | MT-P1 | Spring Security + JWKS consumer + JwtAuthenticationFilter + role-based @PreAuthorize + Custom EntryPoint/AccessDeniedHandler + AuthorizationDeniedException handler (originally planned as MT-P1 + P2 + P3 — consolidated during execution) | 10h | ✅ CLOSED 2026-12-13 |
 | MT-P2 | CorrelationIdFilter + MDC + logback (reuse identity MT23 pattern) | 2h | ✅ CLOSED 2026-12-13 |
-| **MT-P3** | **Spring Data JPA Advanced** (NEW — added 2026-12-13) | **10h** | ⏳ |
-| MT-P4 | Product CRUD polish — integrated with MT-P3 (list, update, delete endpoints with pagination/filter) | 2h | ⏳ |
+| **MT-P3** | **Spring Data JPA Advanced** (NEW — added 2026-12-13) | **10h** | ✅ CLOSED 2026-12-15 (Sub-step 7 Locking deferred to Phase 7B) |
+| MT-P4 | Product CRUD polish — integrated with MT-P3 (list, update, delete endpoints with pagination/filter) | 2h | ✅ (merged into MT-P3 Sub-steps 2+4) |
+| MT-P5 | Integration smoke test + Swagger (springdoc-openapi + OpenApiConfig) | 2h | ✅ CLOSED 2026-12-15 |
 | MT-P5 | Integration smoke test with identity + Swagger (springdoc-openapi + OpenApiConfig) | 2h | ⏳ |
 | MT-P6 | Dockerfile + add to compose (deferred — covered in MT27 Phase 7A tail) | — | Deferred |
 | **Total** | | **~26h** | |

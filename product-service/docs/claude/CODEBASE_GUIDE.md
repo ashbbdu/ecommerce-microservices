@@ -4,7 +4,7 @@
 
 **Base package:** `com.commerce.catalog`
 **Spring Boot:** 3.3.5 · **Java:** 21
-**Last updated:** 2026-12-15 (MT-P1 + MT-P2 ✅ CLOSED, MT-P3 Sub-steps 1-4 done, Sub-step 5 Projections next)
+**Last updated:** 2026-12-15 (product-service ✅ COMPLETE — MT-P1 + MT-P2 + MT-P3 + MT-P5 all closed. Next service: order-service)
 
 ---
 
@@ -473,7 +473,41 @@ public ResponseEntity<PageResponse<ProductResponse>> getProducts(
 
 **`@PageableDefault` tie-breaker sort** by `createdAt, id` — prevents non-deterministic pagination when timestamps collide.
 
-### 2.34 Learnings consolidated
+### 2.34 ProductRepository `@EntityGraph` addition (MT-P3 Sub-step 6)
+
+**Change:** Overrode inherited `findAll(Specification, Pageable)` with `@EntityGraph`:
+```java
+@EntityGraph(attributePaths = {"category"})
+@Override
+Page<ProductEntity> findAll(Specification<ProductEntity> spec, Pageable pageable);
+```
+
+**Impact:** N+1 fix — queries dropped from 10 (products + 8 categories + count) to 2 (data with JOIN + count). 80% reduction.
+
+**Why works here:** Product → Category is `@ManyToOne` (scalar association), 1 row per parent in JOIN result. Pagination preserved natively.
+
+**Why not applicable to future `@OneToMany` scenarios** (e.g., Order → OrderItems): Collection JOIN causes row duplication, breaks pagination. Use batch-loading pattern instead (coming in order-service).
+
+### 2.35 config/OpenApiConfig.java (MT-P5)
+
+**Role:** Configures OpenAPI 3 metadata + global JWT Bearer security scheme for Swagger UI.
+
+**Key elements:**
+- `@Configuration` + `@Bean` returning `OpenAPI` object
+- Global `SecurityRequirement` → every endpoint requires `bearerAuth` by default
+- `SecurityScheme` definition: `type=HTTP, scheme=bearer, bearerFormat=JWT`
+- Info: title, version, contact, license
+- Public endpoints (none here) would override via `@SecurityRequirement(name = "")`
+
+**Dependency:** `springdoc-openapi-starter-webmvc-ui:2.6.0` in pom.xml.
+
+**SecurityConfig update:** `/v3/api-docs/**`, `/swagger-ui/**`, `/swagger-ui.html` added to `permitAll()` list.
+
+**Accessed at:**
+- `GET /v3/api-docs` — machine-readable OpenAPI JSON
+- `GET /swagger-ui.html` — interactive UI
+
+### 2.36 Learnings consolidated
 
 See `revision/MT-P1_config_binding_notes.md` for detailed notes on:
 - Spring Boot's relaxed environment binding (UPPERCASE_UNDERSCORE → lowercase.dot.dash auto-mapping)
