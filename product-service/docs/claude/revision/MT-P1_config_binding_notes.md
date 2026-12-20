@@ -138,6 +138,86 @@ env | grep IDENTITY   # confirm expected vars present
 
 ---
 
+## Learning 4.5 — Stale shell env vars leak into child processes (DEBUG GOTCHA) 🧨
+
+**Hit again in order-service MT-O2 Step 3 (2026-12-18).** Critical to remember.
+
+### The symptom
+
+You want to **test** that `@NotBlank` validation fires when a property is missing. You:
+1. Delete `export IDENTITY_JWKS_EXPECTED_ISSUER=...` from `.env`
+2. Comment the matching line in `application-dev.properties`
+3. Run `source .env && ./mvnw spring-boot:run`
+4. **App starts successfully — validation DIDN'T fire** 🤔
+
+### Why — `source` adds, never removes
+
+```bash
+# First run (earlier in session):
+source .env
+# → Shell gets: IDENTITY_JWKS_EXPECTED_ISSUER=identity-service-v2
+
+# Later: delete the export line from .env
+
+# Run again:
+source .env
+# → Shell EXECUTES remaining lines
+# → Does NOT un-export previously-set variables
+# → IDENTITY_JWKS_EXPECTED_ISSUER STILL SET in shell from earlier source
+
+./mvnw spring-boot:run
+# → Maven inherits parent shell's env
+# → Spring Boot sees IDENTITY_JWKS_EXPECTED_ISSUER via relaxed binding
+# → Validation passes
+```
+
+**`source` is additive. It does NOT reset to the file's current state.**
+
+### Fix — 3 approaches
+
+#### Option A — `unset` the specific variable
+```bash
+unset IDENTITY_JWKS_EXPECTED_ISSUER
+echo "VAR=[$IDENTITY_JWKS_EXPECTED_ISSUER]"   # should print: VAR=[]
+./mvnw spring-boot:run
+```
+
+#### Option B — Fresh terminal
+Close current terminal → open new one → `cd` to project → `source .env` → run.
+New shell starts with clean env.
+
+#### Option C — Empty value (easiest for test)
+In `.env`:
+```bash
+export IDENTITY_JWKS_EXPECTED_ISSUER=""
+```
+Env var IS set but value is empty string. `@NotBlank` catches empty → fires.
+
+### Verify stale var exists (debugging command)
+
+If validation isn't firing when you expect it to, first check:
+```bash
+echo "VAR=[$IDENTITY_JWKS_EXPECTED_ISSUER]"
+```
+
+- `VAR=[]` → truly unset, something else is wrong
+- `VAR=[identity-service-v2]` → stale shell var, use Option A/B
+
+### Interview angle — hermetic environments
+
+> *"Shell-based env vars leak across sessions. `source` adds to env but never removes. For reliable testing, use fresh terminals or container-isolated environments (Docker, Testcontainers, CI/CD builds). Dev machines with long-lived shells often pass tests that fail in CI because CI starts from pristine env."*
+
+**This is why 12-factor apps favor env vars IN containers, not shell-sourced locally.**
+
+### Prevention habits
+
+- When testing config validation: `unset` the specific var explicitly
+- When "it works on my machine but not in CI": first thing to check — stray env vars in your shell
+- `env | grep PATTERN` to inspect current shell env
+- Treat `.env` as a WRITE operation, not state sync — editing the file doesn't retroactively fix shell state
+
+---
+
 ## Learning 5 — Record `@Validated` IS working
 
 Initial suspicion was that `@Validated` on records in Spring Boot 3.3.5 might be broken. **It's not.** Our `JwksProperties` record correctly enforces:
